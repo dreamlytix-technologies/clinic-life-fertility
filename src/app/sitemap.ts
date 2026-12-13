@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { TREATMENTS } from '@/content/treatments';
+import { TREATMENTS } from '@/data';
 import { SITE_URL } from '@/lib/site';
 
 type Freq = 'daily' | 'weekly' | 'monthly' | 'yearly';

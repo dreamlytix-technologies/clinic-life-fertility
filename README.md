@@ -1,7 +1,7 @@
 # Life Fertility Centre, Malda
 
 Website and online consultation booking for Dr. Debchandan Roy, Life Fertility Centre
-(gynaecology, fertility/IVF, pregnancy care). Next.js 16, React 19, Tailwind 4, Zod, Prisma.
+(gynaecology, fertility/IVF, pregnancy care). Next.js 16, React 19, Tailwind 4, Zod, MongoDB Atlas.
 Local only: not deployed.
 
 Built from a copy of the LittleBloom app; same colour tokens, new design (see `DESIGN.md`).
@@ -10,27 +10,24 @@ Built from a copy of the LittleBloom app; same colour tokens, new design (see `D
 
 ```bash
 npm install
-npx prisma generate      # npm 11 skips install scripts, so run this by hand
-npm test                 # booking engine tests (15)
+npm test                 # booking and staff-panel tests (37)
 npm run dev              # http://localhost:3103
 npm run build            # production build
 ```
 
-With `DATABASE_URL` empty the app runs in **demo mode**: in-memory store seeded from
-`src/content/seed.ts`, mock payment checkout, emails logged to the console. Copy
-`.env.example` to `.env.local` to configure Postgres, Razorpay and Resend.
-
-Database: `npm run db:migrate` then `npm run db:seed` (needs `DATABASE_URL`).
+Set `MONGODB_URI` (MongoDB Atlas) to keep data. Without it the app keeps everything in
+memory: it starts **empty** (no demo bookings or staff), uses a mock payment checkout, logs
+emails to the console and loses everything on restart. Sign in to `/admin` with
+`ADMIN_EMAIL` / `ADMIN_PASSWORD`, then add other staff on the Users page. Copy
+`.env.example` to `.env.local` to configure MongoDB, Razorpay and Resend.
 
 ## Where things are
 
 | | |
 |---|---|
-| Public facts (phone, hours, fee, links, legal text) | `src/content/facts.ts` |
-| Treatments (13 pages) | `src/content/treatments.ts` |
-| FAQs | `src/content/faqs.ts` |
-| Notices ticker | `src/content/notices.ts` |
-| Photos / portrait | `src/content/photos.ts`, `public/photos/` |
+| **All static content**: clinic facts, photos, treatments, FAQs, team, press, notices, menus, page lists, staff-panel lists (Rx medicines, slip notes) | `src/data.ts` |
+| Settings seed (built from `src/data.ts`) | `src/core/content/seed.ts` |
+| Photo files | `public/photos/` |
 | Schedule, fee, advance, slot size, LFC reference prefix | `src/core/content/base-seed.ts` |
 | Booking engine, validation, payments, store | `src/core/` (see `docs/ARCHITECTURE.md`) |
 
@@ -45,8 +42,9 @@ tells patients to call or go to hospital.
 
 ## Placeholders to replace before launch
 
-- `LEGAL.artRegistration` and `LEGAL.medicalRegistration` in `facts.ts` ("[to be added]").
-- Dr. Roy's portrait: add `public/photos/dr-debchandan-roy.jpg`, set `DOCTOR_PORTRAIT` in `photos.ts`.
+- `LEGAL.artRegistration` and `LEGAL.medicalRegistration` in `src/data.ts` ("[to be added]").
+- Dr. Roy's portrait: add `public/photos/dr-debchandan-roy.jpg`, set `DOCTOR_PORTRAIT` in `src/data.ts`.
+- Team members: fill `TEAM_GROUPS` in `src/data.ts` (only Dr. Roy is shown until then).
 - Clinic photos (none yet; see `public/photos/CREDITS.md`).
 - Exact map pin (`CLINIC.geo`), Google Business Profile URL, review URL.
 - JustDial / JustOPD URLs (`LINKS.justdial`, `LINKS.justopd`); hidden while `null`.

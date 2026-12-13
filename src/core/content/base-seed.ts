@@ -1,7 +1,6 @@
 /**
- * Engine defaults that the site seed (src/content/seed.ts) extends. In
- * production this lives in PostgreSQL and is edited from the admin; here it
- * seeds demo mode, the tests and `prisma/seed.ts`.
+ * Engine defaults that the site seed extends. In production the settings live
+ * in MongoDB; here they seed the empty in-memory store and the tests.
  */
 import type { ClinicSeed, ClinicSettings, Service } from '../domain';
 

@@ -100,12 +100,3 @@ export function weeklyTable(weekly: WeeklyHours[]) {
     };
   });
 }
-
-/** Exceptions in the next N days, for "Upcoming changes to our hours". */
-export function upcomingExceptions(settings: ClinicSettings, now = new Date(), days = 30) {
-  const today = zonedParts(now, settings.clinic.timezone).date;
-  const until = addDaysISO(today, days);
-  return settings.exceptions
-    .filter((e) => e.date >= today && e.date <= until)
-    .sort((a, b) => a.date.localeCompare(b.date));
-}

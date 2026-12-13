@@ -1,5 +1,5 @@
 import type { AppointmentRecord, ClinicSettings, Doctor, PublicBooking } from '../domain';
-import { formatAddress, poolFor, VISIT_REASON_LABELS } from '../domain';
+import { formatAddress, poolFor, VISIT_REASON_LABELS, onlinePayments } from '../domain';
 import { getPaymentProvider, type ClientCheckout } from '../payments';
 import { generateAccessToken, generateReference, safeEqual, sha256 } from '../security';
 import type { ClinicStore } from '../store/types';
@@ -69,7 +69,7 @@ export async function createBooking(store: ClinicStore, body: unknown, now = new
   const check = assertSlotBookable(day, appointment.slot);
   if (!check.ok) throw new BookingError(check.code, check.message, 409);
 
-  const price = quote(appointment.type, settings.rules, settings.clinic.currency);
+  const price = quote(appointment.type, settings.rules, settings.clinic.currency, appointment.date);
   const { token, hash } = generateAccessToken();
   const reference = generateReference(settings.rules.referencePrefix, appointment.date);
   const needsPayment = price.advance > 0;
@@ -97,7 +97,6 @@ export async function createBooking(store: ClinicStore, body: unknown, now = new
           gender: patient.gender,
           contactNumber: patient.contactNumber,
           email: patient.email || undefined,
-          partnerName: patient.partnerName || undefined,
         },
         date: appointment.date,
         startTime: check.slot.start,
@@ -198,13 +197,18 @@ export async function getPublicBooking(store: ClinicStore, reference: string, to
   if (!reference || !token || token.length > 128) return null;
   const a = await store.findByReference(reference);
   if (!a || !safeEqual(a.accessTokenHash, sha256(token))) return null;
+  return buildPublicBooking(store, a);
+}
+
+/** The patient-facing view of a booking (also used by staff to print the slip). */
+export async function buildPublicBooking(store: ClinicStore, a: AppointmentRecord): Promise<PublicBooking> {
   const [settings, doctor, services] = await Promise.all([
     store.getSettings(),
     store.getDoctor(),
     store.listServices({ includeInactive: true }),
   ]);
-  const payment = a.payments.at(-1);
-  const paid = payment?.status === 'PAID' ? payment.amount : 0;
+  // The slip shows the online registration payment; money taken at the centre is not on it.
+  const payment = onlinePayments(a).at(-1);
   return {
     reference: a.reference,
     type: a.type,
@@ -220,9 +224,7 @@ export async function getPublicBooking(store: ClinicStore, reference: string, to
     endTime: a.endTime,
     scheduledStart: a.scheduledStart,
     scheduledEnd: a.scheduledEnd,
-    consultationFee: a.consultationFee,
     advanceAmount: a.advanceAmount,
-    remainingAmount: Math.max(0, a.consultationFee - paid),
     currency: a.currency,
     payment: payment
       ? { status: payment.status, transactionId: payment.providerPaymentId, paidAt: payment.paidAt, amount: payment.amount }

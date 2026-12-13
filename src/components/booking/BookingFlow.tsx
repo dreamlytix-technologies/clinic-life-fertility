@@ -13,14 +13,13 @@ import { ApiError, getAvailability, getDates, type BookableDate } from './client
 import { CalendarPicker } from './CalendarPicker';
 import { PaymentSheet } from './PaymentSheet';
 import { useBooking } from './useBooking';
+import { cleanPhone, PHONE_INPUT, sanitizePhoneEvent } from '@/lib/phone';
+import { VISIT_REASON_HELP } from '@/data';
 
-const REASON_HELP: Record<VisitReason, string> = {
-  GYNAE: 'Periods, PCOS, fibroids, infections, pelvic pain, menopause',
-  FERTILITY: 'Trying to conceive, IVF / IUI questions; couples welcome',
-  PREGNANCY: 'Antenatal check-up, early pregnancy, high-risk care',
-  FOLLOW_UP: 'Review after a visit, test results or treatment',
-  SECOND_OPINION: 'A view on a diagnosis or plan from elsewhere',
-};
+/** Compact fields for the details step. Phones keep 16px text so iOS doesn't zoom in on focus. */
+const FLD = 'field !min-h-10 !py-1.5 sm:!text-[0.86rem]';
+/** Re-centre the select arrow for the shorter field. */
+const SELECT_ARROW = '![background-position:calc(100%_-_1.15rem)_1.05rem,calc(100%_-_0.8rem)_1.05rem]';
 
 const formSchema = patientSchema.extend({
   note: z.string().trim().max(300, 'Please keep the note under 300 characters'),
@@ -34,7 +33,7 @@ type Step = 1 | 2 | 3;
 
 export interface BookingFlowProps {
   initialDates: BookableDate[];
-  feePaise: number;
+  /** The online advance. The full consultation fee is never shown on the public site. */
   advancePaise: number;
   holdMinutes: number;
   /** Length of one appointment slot, from the centre settings. */
@@ -45,7 +44,7 @@ export interface BookingFlowProps {
   service?: { slug: string; title: string };
 }
 
-export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes, slotMinutes, daysShown, initialReason, service }: BookingFlowProps) {
+export function BookingFlow({ initialDates, advancePaise, holdMinutes, slotMinutes, daysShown, initialReason, service }: BookingFlowProps) {
   const engine = useBooking('CONSULTATION');
   const [step, setStep] = useState<Step>(initialReason ? 2 : 1);
   const [reason, setReason] = useState<VisitReason | null>(initialReason ?? null);
@@ -60,11 +59,10 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
 
   const form = useForm<FormIn, unknown, FormOut>({
     resolver: zodResolver(formSchema),
-    defaultValues: { patientName: '', contactNumber: '', email: '', partnerName: '', note: '', consent: false, website: '' },
+    defaultValues: { patientName: '', contactNumber: '', email: '', note: '', consent: false, website: '' },
     mode: 'onTouched',
   });
-  const { register, handleSubmit, formState, setError, watch } = form;
-  const noteLen = (watch('note') ?? '').length;
+  const { register, handleSubmit, formState, setError } = form;
 
   const loadDay = useCallback(async (d: string) => {
     setLoadingDay(true);
@@ -118,7 +116,6 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
         gender: v.gender,
         contactNumber: v.contactNumber,
         email: v.email || undefined,
-        partnerName: reason === 'FERTILITY' ? v.partnerName || undefined : undefined,
       },
       appointment: {
         type: 'CONSULTATION',
@@ -163,12 +160,16 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
     'aria-invalid': !!formState.errors[k] || undefined,
     'aria-describedby': formState.errors[k] ? `${k}-err` : undefined,
   });
-  const ErrorText = ({ k }: { k: keyof FormIn }) =>
-    err(k) ? (
-      <p id={`${k}-err`} className="error">
-        <Icon name="alert" size={15} className="mt-0.5 flex-none" /> {err(k)}
+  /** One-line error under a field (full text on hover); `short` replaces it where the column is narrow. */
+  const ErrorText = ({ k, short }: { k: keyof FormIn; short?: (msg: string) => string }) => {
+    const msg = err(k);
+    if (!msg) return null;
+    return (
+      <p id={`${k}-err`} title={msg} className="error !mt-1 !items-center !text-[0.78rem] whitespace-nowrap">
+        <Icon name="alert" size={13} className="flex-none" /> <span className="min-w-0 truncate">{short ? short(msg) : msg}</span>
       </p>
-    ) : null;
+    );
+  };
 
   const steps: { n: Step; label: string; value?: string }[] = [
     { n: 1, label: 'Reason', value: reason ? VISIT_REASON_LABELS[reason] : undefined },
@@ -198,16 +199,8 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
           <dd className="font-semibold">{date && slot ? `${formatDateLong(date)}, ${slot.label}` : 'Not chosen yet'}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
-          <dt className="text-muted">Consultation fee</dt>
-          <dd className="font-semibold">{formatMoney(feePaise)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-muted">Pay online now</dt>
+          <dt className="text-muted">Pay an advance</dt>
           <dd className="numeral text-[1.5rem] leading-none text-plum-deep">{formatMoney(advancePaise)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-muted">Pay at the centre</dt>
-          <dd className="font-semibold">{formatMoney(Math.max(0, feePaise - advancePaise))}</dd>
         </div>
       </dl>
       <p className="border-t border-line px-5 py-4 text-[0.82rem] text-muted">
@@ -217,7 +210,7 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
   );
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_20rem] lg:gap-12">
+    <div className="grid gap-8 lg:grid-cols-[1fr_20rem] lg:gap-6">
       <div className="min-w-0">
         {engine.resumable && engine.phase === 'idle' && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gold/60 bg-gold-soft p-4">
@@ -262,7 +255,7 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
 
         {step === 1 && (
           <section aria-labelledby="s1">
-            <h2 id="s1" ref={headingRef} tabIndex={-1} className="t-2 outline-none">
+            <h2 id="s1" ref={headingRef} tabIndex={-1} className="t-2 !text-[clamp(1.35rem,2.1vw,1.8rem)] outline-none">
               What is the visit <span className="accent">for?</span>
             </h2>
             <div role="radiogroup" aria-labelledby="s1" className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -283,7 +276,9 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
                   </span>
                   <span>
                     <span className="block font-semibold">{VISIT_REASON_LABELS[r]}</span>
-                    <span className="mt-0.5 block text-[0.86rem] text-muted">{REASON_HELP[r]}</span>
+                    <span className="mt-0.5 block text-[0.86rem] text-muted sm:truncate" title={VISIT_REASON_HELP[r]}>
+                      {VISIT_REASON_HELP[r]}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -296,7 +291,7 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
 
         {step === 2 && (
           <section aria-labelledby="s2">
-            <h2 id="s2" ref={headingRef} tabIndex={-1} className="t-2 outline-none">
+            <h2 id="s2" ref={headingRef} tabIndex={-1} className="t-2 !text-[clamp(1.35rem,2.1vw,1.8rem)] outline-none">
               Choose a <span className="accent">date and time</span>
             </h2>
             <p className="mt-2 text-[0.92rem] text-muted">Mon–Sat, 10:00 AM – 2:00 PM · {slotMinutes}-minute appointments · today and the next {daysShown - 1} days</p>
@@ -373,10 +368,10 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
               </div>
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button type="button" className="btn btn-plum" disabled={!slot} onClick={() => go(3)}>
+              <button type="button" className="btn btn-plum btn-sm" disabled={!slot} onClick={() => go(3)}>
                 Continue <Icon name="arrow" size={18} />
               </button>
-              <button type="button" className="btn btn-quiet" onClick={() => go(1)}>
+              <button type="button" className="btn btn-quiet btn-sm" onClick={() => go(1)}>
                 Back
               </button>
             </div>
@@ -385,17 +380,17 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
 
         {step === 3 && (
           <section aria-labelledby="s3">
-            <h2 id="s3" ref={headingRef} tabIndex={-1} className="t-2 outline-none">
+            <h2 id="s3" ref={headingRef} tabIndex={-1} className="t-2 !text-[clamp(1.35rem,2.1vw,1.8rem)] outline-none">
               Your <span className="accent">details</span>
             </h2>
             <p className="mt-2 text-[0.92rem] text-muted">Only what the centre needs to see you. No medical history is asked for online.</p>
-            <form onSubmit={onSubmit} noValidate className="mt-6 grid gap-5">
-              <div className="grid grid-cols-2 gap-5 sm:grid-cols-[1fr_7rem_9rem]">
+            <form onSubmit={onSubmit} noValidate className="mt-5 grid gap-4">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-[1fr_8rem_9rem]">
                 <div className="col-span-2 sm:col-span-1">
                   <label htmlFor="patientName" className="label">
                     Patient’s full name
                   </label>
-                  <input id="patientName" className="field" autoComplete="name" {...register('patientName')} {...fieldProps('patientName')} />
+                  <input id="patientName" className={FLD} autoComplete="name" {...register('patientName')} {...fieldProps('patientName')} />
                   <ErrorText k="patientName" />
                 </div>
                 <div>
@@ -404,7 +399,7 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
                   </label>
                   <input
                     id="age"
-                    className="field"
+                    className={FLD}
                     type="number"
                     inputMode="numeric"
                     min={AGE_LIMITS.min}
@@ -412,13 +407,13 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
                     {...register('age', { valueAsNumber: true })}
                     {...fieldProps('age')}
                   />
-                  <ErrorText k="age" />
+                  <ErrorText k="age" short={(m) => (m.includes('aged') ? `Ages ${AGE_LIMITS.min}–${AGE_LIMITS.max} only` : 'Enter age')} />
                 </div>
                 <div>
                   <label htmlFor="gender" className="label">
                     Gender
                   </label>
-                  <select id="gender" className="field" defaultValue="" {...register('gender')} {...fieldProps('gender')}>
+                  <select id="gender" className={`${FLD} ${SELECT_ARROW}`} defaultValue="" {...register('gender')} {...fieldProps('gender')}>
                     <option value="" disabled>
                       Select
                     </option>
@@ -431,40 +426,36 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
                   <ErrorText k="gender" />
                 </div>
               </div>
-              <div className="grid gap-5 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="contactNumber" className="label">
                     Mobile number
                   </label>
-                  <input id="contactNumber" className="field" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98765 43210" {...register('contactNumber')} {...fieldProps('contactNumber')} />
+                  <input
+                    id="contactNumber"
+                    className={FLD}
+                    {...PHONE_INPUT}
+                    autoComplete="tel-national"
+                    placeholder="9876543210"
+                    {...register('contactNumber', { setValueAs: (v: string) => cleanPhone(String(v ?? '')) })}
+                    onInput={sanitizePhoneEvent}
+                    {...fieldProps('contactNumber')}
+                  />
                   <ErrorText k="contactNumber" />
                 </div>
                 <div>
                   <label htmlFor="email" className="label">
-                    Email <span className="font-normal text-muted">(optional, for the confirmation)</span>
+                    Email <span className="font-normal text-muted">(optional)</span>
                   </label>
-                  <input id="email" className="field" type="email" autoComplete="email" {...register('email')} {...fieldProps('email')} />
+                  <input id="email" className={FLD} type="email" autoComplete="email" {...register('email')} {...fieldProps('email')} />
                   <ErrorText k="email" />
                 </div>
               </div>
-              {reason === 'FERTILITY' && (
-                <div>
-                  <label htmlFor="partnerName" className="label">
-                    Partner’s name <span className="font-normal text-muted">(optional)</span>
-                  </label>
-                  <input id="partnerName" className="field" autoComplete="off" {...register('partnerName')} {...fieldProps('partnerName')} />
-                  <ErrorText k="partnerName" />
-                </div>
-              )}
               <div>
                 <label htmlFor="note" className="label">
                   Anything the centre should know? <span className="font-normal text-muted">(optional)</span>
                 </label>
-                <textarea id="note" className="field" rows={3} maxLength={300} {...register('note')} {...fieldProps('note')} aria-describedby={formState.errors.note ? 'note-err' : 'note-hint'} />
-                <p id="note-hint" className="hint mt-1 flex justify-between gap-3">
-                  <span>For example, a preferred language. Please don’t include medical history.</span>
-                  <span className="tabular-nums">{noteLen}/300</span>
-                </p>
+                <textarea id="note" className={`${FLD} !min-h-[3.5rem]`} rows={2} maxLength={300} {...register('note')} {...fieldProps('note')} aria-describedby={formState.errors.note ? 'note-err' : undefined} />
                 <ErrorText k="note" />
               </div>
               <div className="hidden" aria-hidden="true">
@@ -488,7 +479,7 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
                 </p>
               )}
               <div className="flex flex-wrap gap-3">
-                <button type="submit" className="btn btn-plum" disabled={busy || !slot}>
+                <button type="submit" className="btn btn-plum btn-sm" disabled={busy || !slot}>
                   {engine.phase === 'creating' ? (
                     <>
                       <span className="spinner" aria-hidden="true" /> Holding your time…
@@ -499,12 +490,12 @@ export function BookingFlow({ initialDates, feePaise, advancePaise, holdMinutes,
                     </>
                   )}
                 </button>
-                <button type="button" className="btn btn-quiet" onClick={() => go(2)} disabled={busy}>
+                <button type="button" className="btn btn-quiet btn-sm" onClick={() => go(2)} disabled={busy}>
                   Back
                 </button>
               </div>
               {engine.held && engine.phase !== 'paid' && !engine.sheetOpen && (
-                <button type="button" className="btn btn-line justify-self-start" onClick={() => engine.held && engine.openCheckout(engine.held)}>
+                <button type="button" className="btn btn-line btn-sm justify-self-start" onClick={() => engine.held && engine.openCheckout(engine.held)}>
                   Open payment again
                 </button>
               )}

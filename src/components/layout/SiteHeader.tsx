@@ -3,10 +3,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CLINIC, whatsappLink } from '@/content/facts';
+import { CLINIC, whatsappLink } from '@/data';
 import { Icon, LogoMark } from '@/components/ui/Icon';
 import { useDialog } from '@/lib/useDialog';
-import { NAV_ALL, NAV_LEFT, NAV_RIGHT } from './nav';
+import { NAV_ALL, NAV_LEFT, NAV_RIGHT } from '@/data';
 
 function Wordmark({ compact = false }: { compact?: boolean }) {
   return (

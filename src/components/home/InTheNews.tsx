@@ -1,4 +1,4 @@
-import { PRESS } from '@/content/press';
+import { PRESS } from '@/data';
 import { SectionHead } from '@/components/ui/bits';
 import { NewsSlider } from './NewsSlider';
 

@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { AppointmentRecord, BookingStatus, ClinicSeed, PaymentRecord, SlotPool } from '../domain';
-import { OCCUPYING_STATUSES } from '../domain';
+import type { AdminRole, AdminSession, AdminUser, AppointmentRecord, BookingStatus, ClinicSeed, PaymentRecord, RxPartInput, ScheduleException, SlotPool } from '../domain';
 import type { OccupancyMap, SlotOccupancy } from '../booking/slots';
+import type { NoticeRecord } from '../../data';
+import { normalizeRole } from '../admin/roles';
 import { canTransition } from '../booking/status';
+import { applyPatch, applyPrescription, applyStatus, mergeExceptions, occupies } from './shared';
 import type {
   AppointmentFilter,
+  AppointmentPatch,
   ClinicStore,
   ConfirmPaymentInput,
   ConfirmPaymentResult,
@@ -26,9 +29,7 @@ class Mutex {
   }
 }
 
-export const occupies = (a: Pick<AppointmentRecord, 'status' | 'holdExpiresAt'>, now: Date) =>
-  OCCUPYING_STATUSES.includes(a.status) ||
-  (a.status === 'PAYMENT_PENDING' && !!a.holdExpiresAt && new Date(a.holdExpiresAt) > now);
+export { occupies } from './shared';
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -41,13 +42,19 @@ export class MemoryStore implements ClinicStore {
   private appointments = new Map<string, AppointmentRecord>();
   private slotOverrides = new Map<string, SlotOccupancy>(); // `${pool}|${date}|${start}`
   private webhookEvents = new Set<string>();
-  private contactMessages: (ContactMessageInput & { id: string; createdAt: string })[] = [];
+  private contactMessages: (ContactMessageInput & { id: string; createdAt: string; handled?: boolean; handledBy?: string; handledAt?: string })[] = [];
+  private staffExceptions = new Map<string, ScheduleException>();
+  private staffNotices = new Map<string, NoticeRecord>();
   private lock = new Mutex();
+  private admins = new Map<string, AdminUser>();
+  private sessions = new Map<string, AdminSession>();
 
   constructor(private readonly seed: ClinicSeed) {}
 
   async getSettings() {
-    return clone(this.seed.settings);
+    const s = clone(this.seed.settings);
+    s.exceptions = mergeExceptions(s.exceptions, [...this.staffExceptions.values()]);
+    return clone(s);
   }
   async getDoctor() {
     return clone(this.seed.doctor);
@@ -202,14 +209,13 @@ export class MemoryStore implements ClinicStore {
     return true;
   }
 
-  async updateStatus(id: string, to: BookingStatus) {
+  async updateStatus(id: string, to: BookingStatus, actor = 'system', note?: string) {
     const a = this.appointments.get(id);
     if (!a) throw new Error('Appointment not found');
     if (!canTransition(a.status, to)) throw new Error(`Cannot change ${a.status} → ${to}`);
-    a.status = to;
-    a.updatedAt = new Date().toISOString();
-    if (to === 'CANCELLED') a.cancelledAt = a.updatedAt;
-    return clone(a);
+    const next = applyStatus(a, to, actor, new Date(), note);
+    this.appointments.set(id, next);
+    return clone(next);
   }
 
   async listAppointments(filter: AppointmentFilter) {
@@ -237,5 +243,126 @@ export class MemoryStore implements ClinicStore {
     const id = randomUUID();
     this.contactMessages.push({ ...input, id, createdAt: new Date().toISOString() });
     return { id };
+  }
+  async listContactMessages(opts?: { limit?: number }) {
+    return clone(
+      [...this.contactMessages]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, opts?.limit ?? 200)
+        .map(({ ipHash: _ip, ...m }) => m),
+    );
+  }
+  async setContactMessageHandled(id: string, handled: boolean, actor: string) {
+    const msg = this.contactMessages.find((x) => x.id === id);
+    if (!msg) return null;
+    Object.assign(msg, handled ? { handled: true, handledBy: actor, handledAt: new Date().toISOString() } : { handled: false, handledBy: undefined, handledAt: undefined });
+    const { ipHash: _ip, ...rest } = msg;
+    return clone(rest);
+  }
+
+  // ---------------------------------------------------------- schedule ----
+  async listStaffExceptions() {
+    return clone([...this.staffExceptions.values()].sort((a, b) => a.date.localeCompare(b.date)));
+  }
+  async saveStaffException(e: ScheduleException) {
+    this.staffExceptions.set(e.date, clone(e));
+  }
+  async deleteStaffException(date: string) {
+    this.staffExceptions.delete(date);
+  }
+  async listStaffNotices() {
+    return clone([...this.staffNotices.values()].sort((a, b) => (b.startsOn ?? '').localeCompare(a.startsOn ?? '')));
+  }
+  async saveStaffNotice(n: NoticeRecord) {
+    this.staffNotices.set(n.id, clone(n));
+  }
+  async deleteStaffNotice(id: string) {
+    this.staffNotices.delete(id);
+  }
+  async listSlotBlocks(pool: SlotPool, date: string) {
+    const out = [];
+    for (const [key, o] of this.slotOverrides) {
+      const [p, d, start] = key.split('|');
+      if (p === pool && d === date && start && o.disabled) out.push({ start, disabled: true });
+    }
+    return out.sort((a, b) => a.start.localeCompare(b.start));
+  }
+  async setSlotBlocked(pool: SlotPool, date: string, start: string, disabled: boolean) {
+    await this.setSlotOverride(pool, date, start, { disabled });
+  }
+
+  // ------------------------------------------------------------ staff ----
+  async findById(id: string) {
+    const a = this.appointments.get(id);
+    return a ? clone(a) : null;
+  }
+
+  async updateDetails(id: string, patch: AppointmentPatch, actor: string) {
+    const a = this.appointments.get(id);
+    if (!a) throw new Error('Appointment not found');
+    const next = applyPatch(a, patch, actor, new Date());
+    if (!next) return clone(a);
+    this.appointments.set(id, next);
+    return clone(next);
+  }
+
+  async savePrescription(id: string, rx: RxPartInput, actor: string) {
+    const a = this.appointments.get(id);
+    if (!a) throw new Error('Appointment not found');
+    const next = applyPrescription(a, rx, actor, new Date());
+    this.appointments.set(id, next);
+    return clone(next);
+  }
+
+  async countAdmins() {
+    return this.admins.size;
+  }
+  /** Old roles that were merged away (Accounts, Nurse) are read as their new role. */
+  private migrateRoles() {
+    for (const u of this.admins.values()) u.role = normalizeRole(u.role);
+  }
+  async listAdmins() {
+    this.migrateRoles();
+    return clone([...this.admins.values()].sort((x, y) => x.createdAt.localeCompare(y.createdAt)));
+  }
+  async findAdminByEmail(email: string) {
+    this.migrateRoles();
+    const u = [...this.admins.values()].find((x) => x.email === email.toLowerCase());
+    return u ? clone(u) : null;
+  }
+  async findAdminById(id: string) {
+    this.migrateRoles();
+    const u = this.admins.get(id);
+    return u ? clone(u) : null;
+  }
+  async createAdmin(input: { email: string; name: string; mobile?: string; role: AdminRole; passwordHash: string }) {
+    if (await this.findAdminByEmail(input.email)) throw new Error('An account with this email already exists');
+    const u: AdminUser = { ...input, email: input.email.toLowerCase(), id: randomUUID(), active: true, createdAt: new Date().toISOString() };
+    this.admins.set(u.id, u);
+    return clone(u);
+  }
+  async updateAdmin(id: string, patch: Partial<Pick<AdminUser, 'name' | 'role' | 'passwordHash' | 'active' | 'lastLoginAt'>>) {
+    const u = this.admins.get(id);
+    if (!u) throw new Error('Account not found');
+    Object.assign(u, patch);
+    return clone(u);
+  }
+  async createSession(session: AdminSession) {
+    this.sessions.set(session.tokenHash, clone(session));
+  }
+  async findSession(tokenHash: string, now: Date) {
+    const sess = this.sessions.get(tokenHash);
+    if (!sess) return null;
+    if (new Date(sess.expiresAt) <= now) {
+      this.sessions.delete(tokenHash);
+      return null;
+    }
+    return clone(sess);
+  }
+  async deleteSession(tokenHash: string) {
+    this.sessions.delete(tokenHash);
+  }
+  async deleteSessionsForUser(userId: string) {
+    for (const [k, v] of this.sessions) if (v.userId === userId) this.sessions.delete(k);
   }
 }

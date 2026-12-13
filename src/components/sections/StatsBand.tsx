@@ -1,4 +1,4 @@
-import { DOCTOR, LINKS, REPUTATION } from '@/content/facts';
+import { DOCTOR, LINKS, REPUTATION } from '@/data';
 
 /** Full-bleed plum-deep band with the four public figures. Figures, not claims. */
 export function StatsBand() {

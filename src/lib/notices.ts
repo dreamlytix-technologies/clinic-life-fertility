@@ -1,6 +1,6 @@
 import { addDaysISO, formatDateShort, formatTime12, zonedParts } from '@/core/booking/time';
 import type { ClinicSettings } from '@/core/domain';
-import { notices, type NoticeTone } from '@/content/notices';
+import { notices, type NoticeRecord, type NoticeTone } from '@/data';
 
 export interface Notice {
   id: string;
@@ -18,8 +18,8 @@ function todayISO(tz: string, now: Date): string {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
-/** Active notices for today: upcoming closures from the schedule first, then CMS notices. */
-export function activeNotices(settings: ClinicSettings, now = new Date()): Notice[] {
+/** Active notices for today: upcoming closures first, then staff notices, then the built-in ones. */
+export function activeNotices(settings: ClinicSettings, staff: NoticeRecord[] = [], now = new Date()): Notice[] {
   const today = todayISO(settings.clinic.timezone, now);
   const horizon = addDaysISO(today, EXCEPTION_LOOKAHEAD_DAYS);
 
@@ -38,7 +38,7 @@ export function activeNotices(settings: ClinicSettings, now = new Date()): Notic
           };
     });
 
-  const fromCms: Notice[] = notices
+  const fromCms: Notice[] = [...staff, ...notices]
     .filter((n) => n.isActive && (!n.startsOn || n.startsOn <= today) && (!n.endsOn || n.endsOn >= today))
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map(({ id, message, href, linkLabel, tone }) => ({ id, message, href, linkLabel, tone: tone ?? 'info' }));

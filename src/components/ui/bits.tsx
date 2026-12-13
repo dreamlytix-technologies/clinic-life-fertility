@@ -1,6 +1,5 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { LEGAL, LINKS, REPUTATION } from '@/content/facts';
+import { LEGAL, LINKS, REPUTATION } from '@/data';
 import { Icon } from './Icon';
 
 /** Section heading: kicker, serif title, optional intro. Left-aligned by default. */
@@ -30,18 +29,16 @@ export function SectionHead({
   );
 }
 
-/** Page header band used by inner pages: breadcrumb trail + title on blush-light. */
+/** Page header band used by inner pages: kicker + title on blush-light (no visible breadcrumb trail). */
 export function PageHero({
   kicker,
   title,
   intro,
-  crumbs,
   children,
 }: {
   kicker: string;
   title: ReactNode;
   intro?: ReactNode;
-  crumbs: { href: string; label: string }[];
   children?: ReactNode;
 }) {
   return (
@@ -49,30 +46,7 @@ export function PageHero({
       <span aria-hidden="true" className="absolute -top-24 -right-24 size-80 rounded-full border border-gold/50" />
       <span aria-hidden="true" className="absolute -top-10 -right-40 size-80 rounded-full border border-plum/10" />
       <div className="shell relative py-12 lg:py-16">
-        <nav aria-label="Breadcrumb">
-          <ol className="flex flex-wrap items-center gap-1.5 text-[0.82rem] text-muted">
-            <li>
-              <Link href="/" className="hover:text-plum">
-                Home
-              </Link>
-            </li>
-            {crumbs.map((c, i) => (
-              <li key={c.href} className="flex items-center gap-1.5">
-                <span aria-hidden="true">/</span>
-                {i === crumbs.length - 1 ? (
-                  <span aria-current="page" className="text-ink-soft">
-                    {c.label}
-                  </span>
-                ) : (
-                  <Link href={c.href} className="hover:text-plum">
-                    {c.label}
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <p className="kicker mt-8">{kicker}</p>
+        <p className="kicker">{kicker}</p>
         <h1 className="t-1 mt-3 max-w-3xl">{title}</h1>
         {intro && <p className="intro mt-5 max-w-2xl">{intro}</p>}
         {children}

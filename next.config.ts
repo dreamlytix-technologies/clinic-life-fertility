@@ -16,13 +16,17 @@ const csp = [
   "font-src 'self' data:",
   `connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com${isDev ? ' ws: wss:' : ''}`,
   // YouTube (privacy-enhanced host only) and Google Maps iframes are inserted only after a click (facades).
-  'frame-src https://api.razorpay.com https://checkout.razorpay.com https://www.youtube-nocookie.com https://www.google.com https://maps.google.com',
+  // 'self': the staff panel prints the patient slip from a hidden same-origin frame (/admin/slip/:id).
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://www.youtube-nocookie.com https://www.google.com https://maps.google.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
   ...(isDev ? [] : ['upgrade-insecure-requests']),
 ].join('; ');
+
+/** The patient slip page may be framed by our own pages only (hidden print frame); everything else: never. */
+const slipCsp = csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
 
 const securityHeaders = [
   { key: 'Content-Security-Policy', value: csp },
@@ -41,7 +45,17 @@ const nextConfig: NextConfig = {
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
   },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // Later rules win for the same header key.
+      {
+        source: '/admin/slip/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: slipCsp },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        ],
+      },
+    ];
   },
 };
 

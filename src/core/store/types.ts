@@ -1,4 +1,7 @@
 import type {
+  AdminRole,
+  AdminSession,
+  AdminUser,
   AppointmentRecord,
   AppointmentType,
   BookingStatus,
@@ -7,11 +10,14 @@ import type {
   GalleryImage,
   PaymentRecord,
   PaymentStatus,
+  RxPartInput,
+  ScheduleException,
   Service,
   SlotPool,
   Testimonial,
 } from '../domain';
 import type { OccupancyMap } from '../booking/slots';
+import type { NoticeRecord } from '../../data';
 
 export interface ReserveInput {
   pool: SlotPool;
@@ -55,6 +61,18 @@ export interface AppointmentFilter {
   cursor?: string;
 }
 
+/** Fields staff may edit on a booking. Undefined = leave as is; '' clears an optional field. */
+export interface AppointmentPatch {
+  patientName?: string;
+  age?: number;
+  gender?: PatientDetailsGender;
+  contactNumber?: string;
+  email?: string;
+  reason?: string;
+  staffNote?: string;
+}
+type PatientDetailsGender = NonNullable<AppointmentRecord['patient']['gender']>;
+
 export interface ContactMessageInput {
   name: string;
   email: string;
@@ -64,13 +82,28 @@ export interface ContactMessageInput {
   ipHash?: string;
 }
 
+/** A message sent from the contact form, as staff see it. */
+export interface ContactMessage extends Omit<ContactMessageInput, 'ipHash'> {
+  id: string;
+  createdAt: string;
+  handled?: boolean;
+  handledBy?: string;
+  handledAt?: string;
+}
+
+/** A slot staff have blocked by hand. */
+export interface SlotBlock {
+  start: string;
+  disabled: boolean;
+}
+
 /**
- * Persistence port. `MemoryStore` (demo) and `PrismaStore` (PostgreSQL)
+ * Persistence port. `MongoStore` (MongoDB Atlas) and `MemoryStore` (no database: empty, for local use and tests)
  * implement it; the booking service and API never touch a DB directly.
  * Reservation and payment confirmation MUST be atomic per slot.
  */
 export interface ClinicStore {
-  readonly kind: 'memory' | 'prisma';
+  readonly kind: 'memory' | 'mongo';
 
   getSettings(): Promise<ClinicSettings>;
   getDoctor(): Promise<Doctor>;
@@ -96,4 +129,37 @@ export interface ClinicStore {
   listAppointments(filter: AppointmentFilter): Promise<{ items: AppointmentRecord[]; nextCursor?: string }>;
 
   createContactMessage(input: ContactMessageInput): Promise<{ id: string }>;
+  listContactMessages(opts?: { limit?: number }): Promise<ContactMessage[]>;
+  setContactMessageHandled(id: string, handled: boolean, actor: string): Promise<ContactMessage | null>;
+
+  // --------------------------------------------------------- schedule ----
+  /** Closed days / special hours added by staff (merged into getSettings().exceptions). */
+  listStaffExceptions(): Promise<ScheduleException[]>;
+  /** One entry per date: saving replaces any staff entry for that date. */
+  saveStaffException(e: ScheduleException): Promise<void>;
+  deleteStaffException(date: string): Promise<void>;
+  /** Website notices added by staff (shown in the ticker before the built-in ones). */
+  listStaffNotices(): Promise<NoticeRecord[]>;
+  saveStaffNotice(n: NoticeRecord): Promise<void>;
+  deleteStaffNotice(id: string): Promise<void>;
+  listSlotBlocks(pool: SlotPool, date: string): Promise<SlotBlock[]>;
+  setSlotBlocked(pool: SlotPool, date: string, start: string, disabled: boolean): Promise<void>;
+
+  // ------------------------------------------------------------ staff ----
+  findById(id: string): Promise<AppointmentRecord | null>;
+  /** Edit patient details / notes. Records an EDIT event. */
+  updateDetails(id: string, patch: AppointmentPatch, actor: string): Promise<AppointmentRecord>;
+  /** Save one part of the prescription (nurse vitals or doctor). Records an EDIT event. */
+  savePrescription(id: string, input: RxPartInput, actor: string): Promise<AppointmentRecord>;
+  countAdmins(): Promise<number>;
+  listAdmins(): Promise<AdminUser[]>;
+  findAdminByEmail(email: string): Promise<AdminUser | null>;
+  findAdminById(id: string): Promise<AdminUser | null>;
+  createAdmin(input: { email: string; name: string; mobile?: string; role: AdminRole; passwordHash: string }): Promise<AdminUser>;
+  updateAdmin(id: string, patch: Partial<Pick<AdminUser, 'name' | 'role' | 'passwordHash' | 'active' | 'lastLoginAt'>>): Promise<AdminUser>;
+
+  createSession(session: AdminSession): Promise<void>;
+  findSession(tokenHash: string, now: Date): Promise<AdminSession | null>;
+  deleteSession(tokenHash: string): Promise<void>;
+  deleteSessionsForUser(userId: string): Promise<void>;
 }

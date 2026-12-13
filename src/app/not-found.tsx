@@ -1,8 +1,17 @@
 import Link from 'next/link';
+import { SiteFooter } from '@/components/layout/SiteFooter';
+import { SiteHeader } from '@/components/layout/SiteHeader';
 import { Icon } from '@/components/ui/Icon';
+import { api } from '@/lib/api';
+import { isDemo } from '@/lib/server';
 
-export default function NotFound() {
+/** Root 404 sits outside the (site) group, so it brings its own header and footer. */
+export default async function NotFound() {
+  const [site, demo] = await Promise.all([api.server.site(), isDemo()]);
   return (
+    <>
+    <SiteHeader />
+    <main id="main">
     <section className="shell grid min-h-[60vh] place-items-center py-20 text-center">
       <div className="max-w-xl">
         <p className="numeral text-[6rem] leading-none text-gold-ink">404</p>
@@ -23,5 +32,8 @@ export default function NotFound() {
         </div>
       </div>
     </section>
+    </main>
+    <SiteFooter settings={site.settings} demo={demo} />
+    </>
   );
 }

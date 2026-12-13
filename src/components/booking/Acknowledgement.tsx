@@ -1,4 +1,4 @@
-import { PAYMENT_STATUS_LABELS } from '@/core/booking/status';
+import { BOOKING_STATUS_LABELS, PAYMENT_STATUS_LABELS } from '@/core/booking/status';
 import { formatTime12 } from '@/core/booking/time';
 import { formatMoney, GENDER_LABELS, type PublicBooking } from '@/core/domain';
 import { Icon, LogoMark } from '@/components/ui/Icon';
@@ -45,6 +45,8 @@ export function Acknowledgement({ b }: { b: PublicBooking }) {
   const money = (p: number) => formatMoney(p, b.currency);
   const { day, monthYear, weekday } = dateParts(b.date);
   const paid = b.payment?.status === 'PAID';
+  // Booked / moved bookings read "Confirmed"; after the visit the slip shows the real status.
+  const active = b.status === 'CONFIRMED' || b.status === 'RESCHEDULED' || b.status === 'PENDING' || b.status === 'PAYMENT_PENDING';
   const visit = [b.visitReasonLabel ?? 'Consultation', b.serviceTitle].filter(Boolean).join(' · ');
 
   return (
@@ -74,10 +76,10 @@ export function Acknowledgement({ b }: { b: PublicBooking }) {
               <p className="mt-1 text-[8.5pt] text-muted">Please show this at the reception desk when you arrive.</p>
             </div>
             <span
-              className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[8.5pt] font-bold ${paid ? 'bg-[#E4F1E8] text-ok' : 'bg-gold-soft text-warn'}`}
+              className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[8.5pt] font-bold ${active && paid ? 'bg-[#E4F1E8] text-ok' : 'bg-gold-soft text-warn'}`}
             >
-              <Icon name={paid ? 'check' : 'clock'} size={13} strokeWidth={2.4} />
-              {paid ? 'Confirmed' : 'Awaiting payment'}
+              <Icon name={active && paid ? 'check' : 'clock'} size={13} strokeWidth={2.4} />
+              {active ? (paid ? 'Confirmed' : 'Pending') : BOOKING_STATUS_LABELS[b.status]}
             </span>
           </div>
 
@@ -119,11 +121,13 @@ export function Acknowledgement({ b }: { b: PublicBooking }) {
               <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2.5">
                 <Field label="Paid Online">{paid ? money(b.payment!.amount) : money(0)}</Field>
                 <Field label="Status">
-                  <span className={paid ? 'text-ok' : 'text-warn'}>{b.payment ? PAYMENT_STATUS_LABELS[b.payment.status] : 'No payment'}</span>
+                  <span className={paid ? 'text-ok' : b.payment ? 'text-warn' : 'text-ink-soft'}>
+                    {b.payment ? PAYMENT_STATUS_LABELS[b.payment.status] : 'Pay at centre'}
+                  </span>
                 </Field>
                 <div className="col-span-2">
-                  <Field label="Transaction ID" mono>
-                    {b.payment?.transactionId ?? '—'}
+                  <Field label="Transaction ID" mono={!!b.payment}>
+                    {b.payment ? (b.payment.transactionId ?? '—') : 'Offline'}
                   </Field>
                 </div>
                 <div className="col-span-2">

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CLINIC } from '@/content/facts';
+import { CLINIC } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 
 /** Sticky "Book consultation" pill on small screens (hidden in the booking flow itself). */

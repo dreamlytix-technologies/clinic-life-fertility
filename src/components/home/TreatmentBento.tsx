@@ -1,20 +1,9 @@
 import Link from 'next/link';
-import { treatmentBySlug, type Treatment } from '@/content/treatments';
+import { treatmentBySlug, type Treatment } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 import { SectionHead } from '@/components/ui/bits';
+import { HOME_TREATMENT_TILES, type TreatmentTile } from '@/data';
 
-type Tile = { slug: string; span: string; tone: 'deep' | 'blush' | 'paper' | 'gold' };
-
-/** Asymmetric bento: one tall feature tile, a wide tile and smaller ones. */
-const TILES: Tile[] = [
-  { slug: 'ivf-icsi', span: 'md:col-span-2 lg:row-span-2', tone: 'deep' },
-  { slug: 'infertility-evaluation', span: 'md:col-span-2', tone: 'blush' },
-  { slug: 'pcos-pcod', span: '', tone: 'paper' },
-  { slug: 'laparoscopy-hysteroscopy', span: '', tone: 'gold' },
-  { slug: 'pregnancy-care', span: 'md:col-span-2', tone: 'paper' },
-  { slug: 'fibroids', span: '', tone: 'blush' },
-  { slug: 'fertility-preservation', span: '', tone: 'paper' },
-];
 
 const toneClass = {
   deep: 'on-dark bg-plum-deep text-cream',
@@ -23,7 +12,7 @@ const toneClass = {
   gold: 'bg-gold-soft border border-gold/40',
 } as const;
 
-function TileCard({ t, tile, index }: { t: Treatment; tile: Tile; index: number }) {
+function TileCard({ t, tile, index }: { t: Treatment; tile: TreatmentTile; index: number }) {
   const dark = tile.tone === 'deep';
   return (
     <Link
@@ -73,7 +62,7 @@ export function TreatmentBento() {
           </Link>
         </div>
         <div className="mt-12 grid auto-rows-[minmax(12rem,auto)] gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {TILES.map((tile, i) => {
+          {HOME_TREATMENT_TILES.map((tile, i) => {
             const t = treatmentBySlug(tile.slug);
             return t ? <TileCard key={t.slug} t={t} tile={tile} index={i} /> : null;
           })}

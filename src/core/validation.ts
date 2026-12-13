@@ -14,7 +14,7 @@ export const phoneSchema = z
   .transform((s) => s.replace(/[\s()-]/g, '').replace(/^0/, '').replace(/^(\+?91)(?=\d{10}$)/, ''))
   .pipe(z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'));
 
-const personName = (label: string) =>
+export const personName = (label: string) =>
   z
     .string({ error: `Enter ${label}` })
     .trim()
@@ -38,10 +38,7 @@ export const patientSchema = z.object({
   contactNumber: phoneSchema,
   email: z.union([z.literal(''), z.email('Enter a valid email')]).optional(),
   /** '' is treated as "not given" (normalised to undefined by the booking service). */
-  partnerName: z.union([z.literal(''), personName("your partner's name")]).optional(),
 });
-export type PatientInput = z.input<typeof patientSchema>;
-export type PatientData = z.output<typeof patientSchema>;
 
 const dateField = z.string().refine(isISODate, 'Choose a date');
 const slotField = z.string().refine(isHHmm, 'Choose a time slot');
@@ -58,7 +55,6 @@ export const consultationSchema = z.object({
 
 /** Only consultations can be booked online. Urgent problems: /urgent (call, or go to hospital). */
 export const appointmentSchema = consultationSchema;
-export type AppointmentInput = z.input<typeof appointmentSchema>;
 
 export const bookingRequestSchema = z.object({
   patient: patientSchema,
@@ -68,7 +64,6 @@ export const bookingRequestSchema = z.object({
   /** Honeypot. Humans never see it; bots fill it. */
   website: z.string().max(0).optional(),
 });
-export type BookingRequest = z.input<typeof bookingRequestSchema>;
 
 export const verifyPaymentSchema = z.object({
   reference: z.string().min(4).max(40),
@@ -88,15 +83,6 @@ export const availabilityQuerySchema = z.object({
   type: z.enum(['CONSULTATION', 'EMERGENCY']).default('CONSULTATION'),
 });
 
-export const contactSchema = z.object({
-  name: personName('your name'),
-  email: z.email('Enter a valid email'),
-  phone: z.union([z.literal(''), phoneSchema]).optional(),
-  subject: z.string().trim().min(3, 'Add a short subject').max(120, 'Subject is too long'),
-  message: z.string().trim().min(10, 'Please write at least 10 characters').max(2000, 'Message is too long'),
-  website: z.string().max(0).optional(),
-});
-export type ContactInput = z.input<typeof contactSchema>;
 
 /** Flatten Zod issues to { "patient.age": "message" } for API error responses. */
 export function fieldErrors(error: z.ZodError): Record<string, string> {
