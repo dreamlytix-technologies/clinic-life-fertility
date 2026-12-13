@@ -1,6 +1,6 @@
 import { breadcrumbJsonLd, clinicJsonLd, physicianJsonLd } from '@/core/seo/jsonld';
 import type { ClinicSettings, Doctor, Service } from '@/core/domain';
-import { LINKS, REPUTATION } from '@/content/facts';
+import { LINKS, REPUTATION } from '@/data';
 import { SITE_URL } from './site';
 
 /**

@@ -42,7 +42,6 @@ const patient = {
   gender: 'FEMALE',
   contactNumber: '98765 43210',
   email: '',
-  partnerName: '',
 };
 const body = (slot: string, name = 'Asha Das', over: Record<string, unknown> = {}) => ({
   patient: { ...patient, patientName: name, ...over },
@@ -210,4 +209,12 @@ test('engine urgent pool: daily cap → FULLY_BOOKED', () => {
   const s = { ...seed.settings, emergency: { ...seed.settings.emergency, maxPerDay: 2 } };
   const now = zonedToUtc('2026-11-16', '08:20', 'Asia/Kolkata');
   assert.equal(getEmergencyStatus(s, { '08:00': { occupied: 1 }, '08:15': { occupied: 1 } }, now).state, 'FULLY_BOOKED');
+});
+
+test('quote uses the weekday fee when one is set', async () => {
+  const { quote } = await import('./pricing');
+  const rules = { ...seed.settings.rules, consultationFee: 60000, advancePayment: 20000, consultationFeeByWeekday: { 4: 75000 } };
+  assert.deepEqual([quote('CONSULTATION', rules, 'INR', '2026-11-19').fee, quote('CONSULTATION', rules, 'INR', '2026-11-19').remaining], [75000, 55000]);
+  assert.equal(quote('CONSULTATION', rules, 'INR', '2026-11-20').fee, 60000);
+  assert.equal(quote('CONSULTATION', rules).fee, 60000);
 });

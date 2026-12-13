@@ -1,6 +1,6 @@
 import { weeklyTable } from '@/core/booking/schedule';
 import type { ClinicSettings } from '@/core/domain';
-import { CLINIC, LINKS, whatsappLink } from '@/content/facts';
+import { CLINIC, LINKS, whatsappLink } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 import { MapFacade } from './MapFacade';
 
@@ -22,15 +22,18 @@ export function Location({ settings, headingId = 'visit-title' }: { settings: Cl
             <br />
             {CLINIC.line2}, {CLINIC.city}, {CLINIC.state} {CLINIC.postalCode}
           </address>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <a href={LINKS.googleMaps} target="_blank" rel="noopener noreferrer" className="btn btn-plum">
+          {/* One row at every width: tighter padding, and the phone shows "Call" on small phones. */}
+          <div className="mt-6 flex gap-2 sm:gap-3">
+            <a href={LINKS.googleMaps} target="_blank" rel="noopener noreferrer" className="btn btn-plum flex-auto gap-2 !px-3 whitespace-nowrap sm:!px-4">
               <Icon name="directions" size={18} /> Directions
               <span className="sr-only">(opens Google Maps in a new tab)</span>
             </a>
-            <a href={`tel:${CLINIC.phone}`} className="btn btn-line">
-              <Icon name="phone" size={18} /> {CLINIC.phoneDisplay}
+            <a href={`tel:${CLINIC.phone}`} className="btn btn-line flex-auto gap-2 !px-3 whitespace-nowrap sm:!px-4">
+              <Icon name="phone" size={18} />
+              <span className="sm:hidden">Call</span>
+              <span className="hidden sm:inline">{CLINIC.phoneDisplay}</span>
             </a>
-            <a href={whatsappLink()} target="_blank" rel="noopener noreferrer" className="btn btn-line">
+            <a href={whatsappLink()} target="_blank" rel="noopener noreferrer" className="btn btn-line flex-auto gap-2 !px-3 whitespace-nowrap sm:!px-4">
               <Icon name="whatsapp" size={18} /> WhatsApp
             </a>
           </div>

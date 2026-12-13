@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 /**
  * Framework-agnostic HTTP handlers (Web Request → Response). Each Next.js app
  * mounts them from thin `app/api/** /route.ts` files:
@@ -8,19 +9,39 @@
  * Every write endpoint: same-origin check → rate limit → Zod validation →
  * server-side business rules. Nothing priced or scheduled is trusted from the client.
  */
-import type { AppointmentType, BookingStatus, ClinicSeed } from '../domain';
+import type { AdminUser, AppointmentType, BookingStatus, ClinicSeed } from '../domain';
 import { BOOKING_STATUSES, formatAddress } from '../domain';
 import { getEmergencyStatus } from '../booking/emergency';
 import { buildIcs } from '../booking/ics';
 import { quote } from '../booking/pricing';
-import { BookingError, createBooking, finalizePaid, getPublicBooking, verifyPayment } from '../booking/service';
+import { BookingError, buildPublicBooking, createBooking, finalizePaid, getPublicBooking, verifyPayment } from '../booking/service';
+import { ADMIN_COOKIE, clearedCookie, identify, login, logout, readCookie, sessionCookie, type AdminIdentity } from '../admin/auth';
+import {
+  appointmentPatchSchema,
+  changeOwnPassword,
+  rxDoctorSchema,
+  rxVitalsSchema,
+  createStaffAccountWithPassword,
+  resetStaffPassword,
+  staffDayAvailability,
+  toAdminView,
+  updateStaffAccount,
+  createStaffBooking,
+  recordCentrePayment,
+} from '../admin/service';
+import { canTransition } from '../booking/status';
+import { can, canEditClinical, canSeeBooking, COMPLETED_BY_RX_MESSAGE, paysAhead, seesFutureDates, CLINICAL_MESSAGE, FUTURE_MESSAGE, isFutureBooking, isLockedFor, LOCKED_MESSAGE, limitStatuses, ROLE_LABELS, type Permission } from '../admin/roles';
+import { emailConfigured, sendStaffPassword } from '../notifications/email';
+import { bookingsCsv, exceptionSchema, listRange, noticeSchema, slotBlockSchema, toException } from '../admin/reports';
+import { isISODate } from '../booking/time';
+import type { ClinicStore } from '../store/types';
 import { bookableDates, computeDayAvailability } from '../booking/slots';
 import { getOpenStatus } from '../booking/schedule';
 import { zonedParts } from '../booking/time';
 import { getPaymentProvider, MockProvider } from '../payments';
-import { clientIp, hashIp, isSameOrigin, rateLimit, safeEqual } from '../security';
+import { isSameOrigin, rateLimit, safeEqual } from '../security';
 import { getStore, isDemoMode } from '../store';
-import { availabilityQuerySchema, contactSchema, fieldErrors, mockCheckoutSchema } from '../validation';
+import { availabilityQuerySchema, fieldErrors, mockCheckoutSchema } from '../validation';
 
 type Handler = (req: Request, ctx?: { params: Promise<Record<string, string>> }) => Promise<Response>;
 
@@ -187,65 +208,362 @@ export function createClinicApi(opts: { seed: ClinicSeed; siteUrl: string }) {
     });
   });
 
-  const contact = guard(
+  // ------------------------------------------------------------- admin ----
+  // Staff sign in with email + password (accounts in the database) and get an
+  // httpOnly session cookie. ADMIN_API_TOKEN (Bearer) still works for scripts.
+  const requireAdmin = async (req: Request, perm?: Permission): Promise<AdminIdentity> => {
+    const s = await store();
+    let who = await identify(s, readCookie(req.headers.get('cookie'), ADMIN_COOKIE));
+    if (!who) {
+      const expected = process.env.ADMIN_API_TOKEN;
+      const got = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+      if (expected && expected.length >= 24 && got && safeEqual(expected, got))
+        who = { id: 'api-token', email: 'api-token', name: 'API token', role: 'ADMIN' };
+    }
+    if (!who) throw new BookingError('UNAUTHORIZED', 'Please sign in again', 401);
+    if (perm && !can(who.role, perm)) throw new BookingError('FORBIDDEN', 'Your role does not allow this', 403);
+    return who;
+  };
+  const idParam = async (ctx?: { params: Promise<Record<string, string>> }) => {
+    const id = (await ctx?.params)?.id;
+    if (!id || id.length > 64) throw new BookingError('NOT_FOUND', 'Not found', 404);
+    return id;
+  };
+
+  const adminLogin = guard(
     async (req) => {
-      const parsed = contactSchema.safeParse(await readJson(req));
-      if (!parsed.success) return problem(422, 'VALIDATION', 'Please check the highlighted fields', fieldErrors(parsed.error));
-      if (parsed.data.website) return json({ ok: true }); // honeypot: pretend success
-      const { website: _hp, ...msg } = parsed.data;
-      await (await store()).createContactMessage({ ...msg, phone: msg.phone || undefined, ipHash: hashIp(clientIp(req)) });
-      return json({ ok: true }, { status: 201 });
+      const body = (await readJson(req)) as { email?: unknown; password?: unknown };
+      if (typeof body.email !== 'string' || typeof body.password !== 'string' || body.password.length > 200)
+        return problem(422, 'VALIDATION', 'Enter your email and password');
+      const result = await login(await store(), body.email, body.password);
+      if (!result) return problem(401, 'BAD_LOGIN', 'Wrong email or password');
+      return json({ user: result.user }, { headers: { 'Set-Cookie': sessionCookie(result.token, result.expiresAt) } });
     },
-    { write: true, limit: ['contact', 5, 10 * 60_000] },
+    { write: true, limit: ['admin-login', 10, 10 * 60_000] },
   );
 
-  // ------------------------------------------------------------- admin ----
-  // Demo: static bearer token (ADMIN_API_TOKEN). With a DB: swap requireAdmin
-  // for AdminSession lookup (httpOnly cookie, hashed token, role checks).
-  const requireAdmin = (req: Request) => {
-    const expected = process.env.ADMIN_API_TOKEN;
-    const got = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
-    if (!expected || expected.length < 24 || !safeEqual(expected, got)) throw new BookingError('UNAUTHORIZED', 'Unauthorized', 401);
-  };
+  const adminLogout = guard(
+    async (req) => {
+      await logout(await store(), readCookie(req.headers.get('cookie'), ADMIN_COOKIE));
+      return json({ ok: true }, { headers: { 'Set-Cookie': clearedCookie() } });
+    },
+    { write: true },
+  );
+
+  const adminMe = guard(async (req) => json({ user: await requireAdmin(req) }));
+
+  /** POST { currentPassword, password } → changes your own password and signs you out everywhere. */
+  const adminChangeOwnPassword = guard(
+    async (req) => {
+      const who = await requireAdmin(req);
+      await changeOwnPassword(await store(), who.id, await readJson(req));
+      return json({ ok: true }, { headers: { 'Set-Cookie': clearedCookie() } });
+    },
+    { write: true, limit: ['pw', 10, 15 * 60_000] },
+  );
 
   const adminAppointments = guard(
     async (req) => {
-      requireAdmin(req);
+      const who = await requireAdmin(req, 'bookings.view');
       const sp = new URL(req.url).searchParams;
-      const status = sp.getAll('status').filter((x): x is BookingStatus => (BOOKING_STATUSES as readonly string[]).includes(x));
-      const result = await (await store()).listAppointments({
+      const wanted = sp.getAll('status').filter((x): x is BookingStatus => (BOOKING_STATUSES as readonly string[]).includes(x));
+      // Doctors and Jr. Doctors only see confirmed / completed bookings, up to today.
+      const status = limitStatuses(who.role, wanted);
+      if (!status) return json({ items: [] });
+      const s = await store();
+      const today = zonedParts(new Date(), (await s.getSettings()).clinic.timezone).date;
+      const askedTo = sp.get('to') ?? undefined;
+      const to = seesFutureDates(who.role) ? askedTo : askedTo && askedTo < today ? askedTo : today;
+      const result = await s.listAppointments({
         q: sp.get('q') ?? undefined,
         status,
         type: (sp.get('type') as AppointmentType | null) ?? undefined,
         from: sp.get('from') ?? undefined,
-        to: sp.get('to') ?? undefined,
+        to,
         limit: Number(sp.get('limit') ?? 50),
         cursor: sp.get('cursor') ?? undefined,
       });
-      return json({
-        ...result,
-        items: result.items.map(({ accessTokenHash: _h, ...a }) => a),
-      });
+      return json({ ...result, items: result.items.map(toAdminView) });
     },
     { limit: ['admin', 300, 60_000] },
   );
 
+  /** Today at the clinic (its time zone). */
+  const clinicToday = async (s: ClinicStore) => zonedParts(new Date(), (await s.getSettings()).clinic.timezone).date;
+  const futureProblem = () => problem(409, 'FUTURE_DATE', FUTURE_MESSAGE);
+
   const adminUpdateStatus = guard(
     async (req) => {
-      requireAdmin(req);
+      const who = await requireAdmin(req, 'bookings.edit');
       const body = (await readJson(req)) as { id?: string; status?: BookingStatus; note?: string };
       if (!body.id || !body.status || !(BOOKING_STATUSES as readonly string[]).includes(body.status))
         return problem(422, 'VALIDATION', 'id and a valid status are required');
+      const s = await store();
+      const current = await s.findById(body.id);
+      if (!current) return problem(404, 'NOT_FOUND', 'Booking not found');
+      if (isLockedFor(who.role, current.status)) return problem(403, 'LOCKED', LOCKED_MESSAGE);
+      if (isFutureBooking(current, await clinicToday(s))) return futureProblem();
+      if (body.status === 'COMPLETED') return problem(409, 'COMPLETED_BY_RX', COMPLETED_BY_RX_MESSAGE);
+      if (!canTransition(current.status, body.status))
+        return problem(409, 'INVALID_TRANSITION', `Cannot change ${current.status} → ${body.status}`);
       try {
-        const a = await (await store()).updateStatus(body.id, body.status, 'admin', body.note?.slice(0, 500));
-        const { accessTokenHash: _h, ...safe } = a;
-        return json(safe);
+        return json(toAdminView(await s.updateStatus(body.id, body.status, who.email, body.note?.slice(0, 500))));
       } catch (e) {
-        return problem(409, 'INVALID_TRANSITION', (e as Error).message);
+        return problem(409, 'CONFLICT', (e as Error).message);
       }
     },
     { write: true, limit: ['admin', 300, 60_000] },
   );
+
+  /** GET one booking (staff view + the patient slip data for printing). */
+  const adminAppointment = guard(
+    async (req, ctx) => {
+      const who = await requireAdmin(req, 'bookings.view');
+      const s = await store();
+      const a = await s.findById(await idParam(ctx));
+      const today = zonedParts(new Date(), (await s.getSettings()).clinic.timezone).date;
+      if (!a || !canSeeBooking(who.role, a, today)) return problem(404, 'NOT_FOUND', 'Booking not found');
+      return json({ appointment: toAdminView(a), slip: await buildPublicBooking(s, a) });
+    },
+    { limit: ['admin', 300, 60_000] },
+  );
+
+  /** PATCH patient details / notes. */
+  const adminEditAppointment = guard(
+    async (req, ctx) => {
+      const who = await requireAdmin(req, 'bookings.edit');
+      const parsed = appointmentPatchSchema.safeParse(await readJson(req));
+      if (!parsed.success) return problem(422, 'VALIDATION', 'Please check the highlighted fields', fieldErrors(parsed.error));
+      const s = await store();
+      const id = await idParam(ctx);
+      const found = await s.findById(id);
+      if (!found) return problem(404, 'NOT_FOUND', 'Booking not found');
+      if (isLockedFor(who.role, found.status)) return problem(403, 'LOCKED', LOCKED_MESSAGE);
+      if (isFutureBooking(found, await clinicToday(s))) return futureProblem();
+      try {
+        return json(toAdminView(await s.updateDetails(id, parsed.data, who.email)));
+      } catch (e) {
+        return problem(409, 'CONFLICT', (e as Error).message);
+      }
+    },
+    { write: true, limit: ['admin', 300, 60_000] },
+  );
+
+  /**
+   * PUT { part: 'vitals' | 'doctor', ...fields } → save one part of the prescription.
+   * Nurse's part (vitals, complaints, diagnosis) needs rx.vitals; the doctor's part needs rx.write.
+   */
+  const adminSavePrescription = guard(
+    async (req, ctx) => {
+      const body = (await readJson(req)) as { part?: unknown } | null;
+      const part = body?.part === 'vitals' ? 'vitals' : 'doctor';
+      const who = await requireAdmin(req, part === 'vitals' ? 'rx.vitals' : 'rx.write');
+      const parsed = (part === 'vitals' ? rxVitalsSchema : rxDoctorSchema).safeParse({ ...body, part });
+      if (!parsed.success) return problem(422, 'VALIDATION', parsed.error.issues[0]?.message ?? 'Please check the prescription', fieldErrors(parsed.error));
+      const s = await store();
+      const id = await idParam(ctx);
+      const found = await s.findById(id);
+      const today = zonedParts(new Date(), (await s.getSettings()).clinic.timezone).date;
+      if (!found || !canSeeBooking(who.role, found, today)) return problem(404, 'NOT_FOUND', 'Booking not found');
+      if (isLockedFor(who.role, found.status)) return problem(403, 'LOCKED', LOCKED_MESSAGE);
+      if (isFutureBooking(found, today)) return futureProblem();
+      if (!canEditClinical(who.role, found.status)) return problem(409, 'NOT_CONFIRMED', CLINICAL_MESSAGE);
+      const by = { name: who.name, role: who.role };
+      const input = parsed.data.part === 'vitals' ? { ...parsed.data, recordedBy: by } : { ...parsed.data, signedBy: by };
+      try {
+        return json(toAdminView(await s.savePrescription(id, input, who.email)));
+      } catch (e) {
+        return problem(409, 'CONFLICT', (e as Error).message);
+      }
+    },
+    { write: true, limit: ['admin', 300, 60_000] },
+  );
+
+  /** POST → Front desk books a patient into a free slot (Confirmed, pay at centre). */
+  const adminCreateAppointment = guard(
+    async (req) => {
+      const who = await requireAdmin(req, 'bookings.edit');
+      return json(toAdminView(await createStaffBooking(await store(), await readJson(req), who.email)), { status: 201 });
+    },
+    { write: true, limit: ['admin', 300, 60_000] },
+  );
+
+  /** POST { amount, mode } → money taken at the front desk for a Confirmed booking. */
+  const adminCentrePayment = guard(
+    async (req, ctx) => {
+      const who = await requireAdmin(req, 'bookings.edit');
+      return json(
+        toAdminView(await recordCentrePayment(await store(), await idParam(ctx), await readJson(req), who.email, new Date(), { allowFuture: paysAhead(who.role) })),
+      );
+    },
+    { write: true, limit: ['admin', 300, 60_000] },
+  );
+
+  /** GET ?date= → slots for a day as staff see them (Schedule page). */
+  const adminSlots = guard(
+    async (req) => {
+      await requireAdmin(req, 'bookings.view');
+      const sp = new URL(req.url).searchParams;
+      const parsed = availabilityQuerySchema.safeParse({ date: sp.get('date'), type: 'CONSULTATION' });
+      if (!parsed.success) return problem(422, 'VALIDATION', 'Invalid date');
+      return json(await staffDayAvailability(await store(), parsed.data.date, { excludeId: sp.get('exclude') ?? undefined }));
+    },
+    { limit: ['admin', 300, 60_000] },
+  );
+
+  // ---------------------------------------------------- schedule ----
+  /** POST { date, type, label, start?, end? } → close a day or set special hours. DELETE ?date= → remove it. */
+  const adminSaveException = guard(
+    async (req) => {
+      await requireAdmin(req, 'schedule.edit');
+      const parsed = exceptionSchema.safeParse(await readJson(req));
+      if (!parsed.success) return problem(422, 'VALIDATION', parsed.error.issues[0]?.message ?? 'Check the form', fieldErrors(parsed.error));
+      const e = toException(parsed.data);
+      await (await store()).saveStaffException(e);
+      return json(e, { status: 201 });
+    },
+    { write: true, limit: ['admin', 120, 60_000] },
+  );
+
+  const adminDeleteException = guard(
+    async (req) => {
+      await requireAdmin(req, 'schedule.edit');
+      const date = new URL(req.url).searchParams.get('date') ?? '';
+      if (!isISODate(date)) return problem(422, 'VALIDATION', 'Invalid date');
+      await (await store()).deleteStaffException(date);
+      return json({ ok: true });
+    },
+    { write: true, limit: ['admin', 120, 60_000] },
+  );
+
+  /** POST { message, tone, startsOn, endsOn? } → add a website notice. DELETE ?id= → remove it. */
+  const adminSaveNotice = guard(
+    async (req) => {
+      await requireAdmin(req, 'schedule.edit');
+      const parsed = noticeSchema.safeParse(await readJson(req));
+      if (!parsed.success) return problem(422, 'VALIDATION', parsed.error.issues[0]?.message ?? 'Check the notice', fieldErrors(parsed.error));
+      const n = { id: randomUUID(), ...parsed.data, isActive: true, sortOrder: 0 };
+      await (await store()).saveStaffNotice(n);
+      return json(n, { status: 201 });
+    },
+    { write: true, limit: ['admin', 120, 60_000] },
+  );
+
+  const adminDeleteNotice = guard(
+    async (req) => {
+      await requireAdmin(req, 'schedule.edit');
+      const id = new URL(req.url).searchParams.get('id') ?? '';
+      if (!id) return problem(422, 'VALIDATION', 'Missing notice id');
+      await (await store()).deleteStaffNotice(id);
+      return json({ ok: true });
+    },
+    { write: true, limit: ['admin', 120, 60_000] },
+  );
+
+  /** POST { date, starts[], blocked } → block or unblock slots for online booking. */
+  const adminBlockSlots = guard(
+    async (req) => {
+      await requireAdmin(req, 'schedule.edit');
+      const parsed = slotBlockSchema.safeParse(await readJson(req));
+      if (!parsed.success) return problem(422, 'VALIDATION', 'Choose a date and at least one time');
+      const s = await store();
+      for (const start of parsed.data.starts) await s.setSlotBlocked('STANDARD', parsed.data.date, start, parsed.data.blocked);
+      return json({ ok: true });
+    },
+    { write: true, limit: ['admin', 120, 60_000] },
+  );
+
+  // ------------------------------------------------------ export ----
+  /** GET ?from=&to= → bookings as CSV (opens in Excel / Google Sheets). */
+  const adminExport = guard(
+    async (req) => {
+      await requireAdmin(req, 'payments.view');
+      const sp = new URL(req.url).searchParams;
+      const from = sp.get('from') ?? '';
+      const to = sp.get('to') ?? '';
+      if (!isISODate(from) || !isISODate(to) || from > to) return problem(422, 'VALIDATION', 'Choose a valid date range');
+      const items = await listRange(await store(), from, to);
+      return new Response(bookingsCsv(items), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="bookings-${from}-to-${to}.csv"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    },
+    { limit: ['admin', 60, 60_000] },
+  );
+
+  const safeUser = ({ passwordHash: _p, ...u }: AdminUser) => u;
+
+  const adminUsers = guard(
+    async (req) => {
+      await requireAdmin(req, 'staff.manage');
+      return json({ items: (await (await store()).listAdmins()).map(safeUser) });
+    },
+    { limit: ['admin', 300, 60_000] },
+  );
+
+  /**
+   * Emails the new password. If email isn't set up (or sending fails), the
+   * password comes back once in the response so the admin can pass it on.
+   */
+  const deliverPassword = async (user: AdminUser, password: string, reset: boolean) => {
+    const settings = await (await store()).getSettings();
+    if (emailConfigured()) {
+      try {
+        await sendStaffPassword({ to: user.email, name: user.name, roleLabel: ROLE_LABELS[user.role], password, clinicName: settings.clinic.name, reset });
+        return { emailed: true as const };
+      } catch (err) {
+        console.error('[staff-email]', err);
+      }
+    }
+    return { emailed: false as const, password };
+  };
+
+  const adminCreateUser = guard(
+    async (req) => {
+      await requireAdmin(req, 'staff.manage');
+      const { user, password } = await createStaffAccountWithPassword(await store(), await readJson(req));
+      return json({ user: safeUser(user), ...(await deliverPassword(user, password, false)) }, { status: 201 });
+    },
+    { write: true, limit: ['admin', 60, 60_000] },
+  );
+
+  /** POST → new random password, emailed to the person; they are signed out everywhere. */
+  const adminResetPassword = guard(
+    async (req, ctx) => {
+      await requireAdmin(req, 'staff.manage');
+      const { user, password } = await resetStaffPassword(await store(), await idParam(ctx));
+      return json({ user: safeUser(user), ...(await deliverPassword(user, password, true)) });
+    },
+    { write: true, limit: ['admin', 60, 60_000] },
+  );
+
+  const adminUpdateUser = guard(
+    async (req, ctx) => {
+      const who = await requireAdmin(req);
+      const id = await idParam(ctx);
+      const body = (await readJson(req)) as Record<string, unknown>;
+      if (!can(who.role, 'staff.manage')) return problem(403, 'FORBIDDEN', 'Only admins can do this');
+      // Your own password changes only through /api/admin/me/password, which checks the current one.
+      if (id === who.id && 'password' in body) return problem(403, 'FORBIDDEN', 'Use the lock icon next to your name to change your password');
+      return json(safeUser(await updateStaffAccount(await store(), id, body, who.id)));
+    },
+    { write: true, limit: ['admin', 60, 60_000] },
+  );
+
+  /** Railway health check: app is up and the database answers. */
+  const health: Handler = async () => {
+    try {
+      const s = (await store()) as ClinicStore & { ping?: () => Promise<void> };
+      await s.ping?.();
+      return json({ ok: true, store: s.kind });
+    } catch (err) {
+      console.error('[health]', err);
+      return json({ ok: false }, { status: 503 });
+    }
+  };
 
   /** Helpers for Server Components (no HTTP hop). */
   const server = {
@@ -283,11 +601,29 @@ export function createClinicApi(opts: { seed: ClinicSeed; siteUrl: string }) {
     paymentWebhook,
     bookingLookup,
     bookingIcs,
-    contact,
+    adminLogin,
+    adminLogout,
+    adminMe,
+    adminChangeOwnPassword,
     adminAppointments,
     adminUpdateStatus,
+    adminAppointment,
+    adminEditAppointment,
+    adminCreateAppointment,
+    adminCentrePayment,
+    adminSavePrescription,
+    adminSlots,
+    adminUsers,
+    adminCreateUser,
+    adminResetPassword,
+    adminUpdateUser,
+    adminSaveException,
+    adminDeleteException,
+    adminSaveNotice,
+    adminDeleteNotice,
+    adminBlockSlots,
+    adminExport,
+    health,
     server,
   };
 }
-
-export type ClinicApi = ReturnType<typeof createClinicApi>;

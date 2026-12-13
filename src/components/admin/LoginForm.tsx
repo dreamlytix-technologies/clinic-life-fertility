@@ -1,0 +1,93 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { Icon } from '@/components/ui/Icon';
+
+export function LoginForm() {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setError(body?.error?.message ?? 'Could not sign in. Please try again.');
+        return;
+      }
+      router.replace('/admin');
+      router.refresh();
+    } catch {
+      setError('Network problem. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fieldIcon = 'pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted transition group-focus-within:text-plum';
+
+  return (
+    <form onSubmit={onSubmit} className="mt-6 grid gap-4" noValidate>
+      <div>
+        <label htmlFor="email" className="label !text-[0.84rem]">
+          Email
+        </label>
+        <div className="group relative">
+          <Icon name="mail" size={17} className={fieldIcon} />
+          <input id="email" name="email" type="email" autoComplete="username" required placeholder="you@clinic.com" className="field !pl-10" />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="password" className="label !text-[0.84rem]">
+          Password
+        </label>
+        <div className="group relative">
+          <Icon name="lock" size={17} className={fieldIcon} />
+          <input
+            id="password"
+            name="password"
+            type={show ? 'text' : 'password'}
+            autoComplete="current-password"
+            required
+            placeholder="••••••••"
+            className="field !pr-16 !pl-10"
+          />
+          <button
+            type="button"
+            onClick={() => setShow((s) => !s)}
+            aria-pressed={show}
+            aria-controls="password"
+            className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md px-2 py-1 text-[0.76rem] font-semibold text-plum hover:bg-blush/50"
+          >
+            {show ? 'Hide' : 'Show'}
+          </button>
+        </div>
+      </div>
+      {error && (
+        <p role="alert" className="flex items-start gap-2 rounded-lg bg-[#F6E3E5] px-3 py-2 text-[0.85rem] font-medium text-danger">
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" /> {error}
+        </p>
+      )}
+      <button type="submit" className="btn btn-plum group mt-1 w-full justify-center !min-h-12" disabled={busy}>
+        {busy ? (
+          'Signing in…'
+        ) : (
+          <>
+            Sign in <Icon name="arrow" size={16} className="transition group-hover:translate-x-0.5" />
+          </>
+        )}
+      </button>
+    </form>
+  );
+}

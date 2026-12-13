@@ -1,6 +1,6 @@
 /**
- * Store-agnostic domain types. Mirrors prisma/schema.prisma but is safe to
- * import from client components (no server dependencies).
+ * Store-agnostic domain types, safe to import from client components
+ * (no server dependencies).
  * Money is integer paise. Times of day are "HH:mm" in the clinic timezone.
  */
 
@@ -69,6 +69,11 @@ export interface ScheduleException {
 
 export interface BookingRules {
   consultationFee: number;
+  /**
+   * Consultation fee for particular weekdays (0 = Sunday … 6 = Saturday),
+   * e.g. { 4: 71000 } → ₹710 on Thursdays. Other days use consultationFee.
+   */
+  consultationFeeByWeekday?: Partial<Record<number, number>>;
   emergencyFee: number;
   /** ADVANCE_PAYMENT_AMOUNT — configurable, never trusted from the client. */
   advancePayment: number;
@@ -192,15 +197,6 @@ export interface Testimonial {
 export const GALLERY_CATEGORIES = ['CLINIC', 'CONSULTATION', 'PREGNANCY', 'LABORATORY', 'NEWBORN', 'EVENTS'] as const;
 export type GalleryCategory = (typeof GALLERY_CATEGORIES)[number];
 
-export const GALLERY_CATEGORY_LABELS: Record<GalleryCategory, string> = {
-  CLINIC: 'The centre',
-  CONSULTATION: 'Consultation',
-  PREGNANCY: 'Pregnancy care',
-  LABORATORY: 'Laboratory',
-  NEWBORN: 'New beginnings',
-  EVENTS: 'Camps & events',
-};
-
 export interface GalleryImage {
   id: string;
   src: string;
@@ -244,6 +240,8 @@ export interface PaymentRecord {
   provider: string;
   providerOrderId: string;
   providerPaymentId?: string;
+  /** UPI transaction number (UTR / reference) typed by the front desk for a UPI payment at the centre. */
+  transactionNo?: string;
   amount: number;
   currency: string;
   status: PaymentStatus;
@@ -278,8 +276,141 @@ export interface AppointmentRecord {
   payments: PaymentRecord[];
   confirmedAt?: string;
   cancelledAt?: string;
+  /** Internal note from staff (never shown to the patient). */
+  staffNote?: string;
+  /** Audit trail of staff actions (newest last). */
+  history?: AppointmentEvent[];
+  /** Written by the doctor at or after the visit. */
+  prescription?: Prescription;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PrescriptionMedicine {
+  /** e.g. "Tab. Folic acid 5 mg" */
+  name: string;
+  /** e.g. "1-0-1" (morning-noon-night) */
+  dose?: string;
+  /** e.g. "After food" */
+  when?: string;
+  /** e.g. "30 days" */
+  duration?: string;
+}
+
+export interface Prescription {
+  complaints?: string;
+  /** Short vitals line, e.g. weight, BP, LMP. */
+  vitals?: { weight?: string; bp?: string; lmp?: string };
+  diagnosis?: string;
+  medicines: PrescriptionMedicine[];
+  /** Tests / scans advised. */
+  tests?: string;
+  advice?: string;
+  /** YYYY-MM-DD */
+  followUp?: string;
+  /** Who wrote the doctor's part (set by the server from the signed-in account). */
+  signedBy?: { name: string; role: AdminRole };
+  /** Who recorded the nurse's part: vitals, complaints, diagnosis. */
+  recordedBy?: { name: string; role: AdminRole };
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/** What staff send when saving a prescription (timestamps are added by the server). */
+export type PrescriptionInput = Omit<Prescription, 'createdAt' | 'updatedAt' | 'updatedBy'>;
+
+/**
+ * A prescription is filled in two parts:
+ * - "vitals" (nurse): weight, BP, LMP, complaints, diagnosis
+ * - "doctor": medicines, tests, advice, follow-up
+ * Each save sends one part; the other part is kept as it is.
+ */
+export type RxPart = 'vitals' | 'doctor';
+export type RxPartInput =
+  | { part: 'vitals'; complaints?: string; vitals?: Prescription['vitals']; diagnosis?: string; recordedBy?: Prescription['recordedBy'] }
+  | { part: 'doctor'; medicines: PrescriptionMedicine[]; tests?: string; advice?: string; followUp?: string; signedBy?: Prescription['signedBy'] };
+
+/** The doctor's part has been written (medicines, tests or advice). */
+export const isPrescribed = (rx?: Pick<Prescription, 'medicines' | 'tests' | 'advice'>) => !!rx && (rx.medicines.length > 0 || !!rx.tests || !!rx.advice);
+
+/** Money taken at the front desk is saved as a payment with this provider. */
+export const CENTRE_PROVIDER = 'CENTRE';
+/** How the front desk takes money: Cash or UPI (UPI needs the transaction number). */
+export const PAY_MODES = ['CASH', 'UPI'] as const;
+export type PayMode = (typeof PAY_MODES)[number];
+/** Labels for every mode ever saved (Card is no longer offered but may be on older payments). */
+export const PAY_MODE_LABELS: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
+export const isCentrePayment = (p: { provider: string }) => p.provider === CENTRE_PROVIDER;
+/** The online payments only (gateway), leaving out money taken at the centre. */
+export const onlinePayments = <P extends { provider: string }>(a: { payments: readonly P[] }) => a.payments.filter((p) => !isCentrePayment(p));
+
+/**
+ * Booked offline (at the centre or by phone): no online payment was ever started,
+ * so there is no transaction ID. The whole fee is paid at the centre.
+ */
+export const isOfflineBooking = (a: { payments: readonly { provider: string }[] }) => onlinePayments(a).length === 0;
+
+type Money = { payments: readonly { provider: string; status: string; amount: number }[]; consultationFee: number };
+/** Everything paid so far (online + at the centre). */
+export const paidTotal = (a: Money) => a.payments.filter((p) => p.status === 'PAID').reduce((n, p) => n + p.amount, 0);
+export const paidOnline = (a: Money) => a.payments.filter((p) => p.status === 'PAID' && !isCentrePayment(p)).reduce((n, p) => n + p.amount, 0);
+export const paidAtCentre = (a: Money) => a.payments.filter((p) => p.status === 'PAID' && isCentrePayment(p)).reduce((n, p) => n + p.amount, 0);
+/**
+ * The amount shown on the slip: the fee in whole hundreds, leaving out the odd ₹10
+ * (₹610 → ₹600, ₹710 → ₹700). Amounts are in paise.
+ */
+export const slipAmount = (feePaise: number) => Math.floor(feePaise / 10000) * 10000;
+
+/** What is still to be paid at the centre. */
+export const balanceDue = (a: Money) => Math.max(0, a.consultationFee - paidTotal(a));
+
+/**
+ * The status shown to staff. A Confirmed booking with money still due shows how it was booked:
+ * - Online: the patient paid the registration amount online;
+ * - Offline: booked at the front desk, nothing paid online.
+ * Once the front desk takes the rest it shows Confirmed. (Stored status stays CONFIRMED throughout.)
+ */
+export const DISPLAY_EXTRA = ['ONLINE', 'OFFLINE'] as const;
+export type DisplayStatus = BookingStatus | (typeof DISPLAY_EXTRA)[number];
+export const displayStatus = (a: Money & { status: BookingStatus }): DisplayStatus =>
+  a.status === 'CONFIRMED' && balanceDue(a) > 0 ? (paidOnline(a) > 0 ? 'ONLINE' : 'OFFLINE') : a.status;
+
+/** The nurse's part has something in it. */
+export const hasVitals = (rx?: Pick<Prescription, 'vitals' | 'complaints' | 'diagnosis'>) => !!rx && (!!rx.vitals || !!rx.complaints || !!rx.diagnosis);
+
+export interface AppointmentEvent {
+  at: string;
+  /** Admin email, or "system". */
+  actor: string;
+  action: 'STATUS' | 'EDIT' | 'RESCHEDULE';
+  note?: string;
+}
+
+// --------------------------------------------------------------- admin -----
+
+export const ADMIN_ROLES = ['ADMIN', 'DOCTOR', 'JUNIOR_DOCTOR', 'STAFF'] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
+
+export interface AdminUser {
+  id: string;
+  email: string; // lower-case
+  name: string;
+  /** 10-digit mobile, optional. */
+  mobile?: string;
+  role: AdminRole;
+  /** scrypt$<salt>$<hash> */
+  passwordHash: string;
+  active: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+export interface AdminSession {
+  tokenHash: string;
+  userId: string;
+  expiresAt: string;
+  createdAt: string;
 }
 
 /** What the public confirmation page is allowed to see (no phone, email or note). */
@@ -298,9 +429,8 @@ export interface PublicBooking {
   endTime: string;
   scheduledStart: string;
   scheduledEnd: string;
-  consultationFee: number;
+  /** Only the online advance: the full consultation fee is never shown to patients. */
   advanceAmount: number;
-  remainingAmount: number;
   currency: string;
   payment: {
     status: PaymentStatus;
@@ -317,9 +447,6 @@ export interface PublicBooking {
     mapsUrl?: string;
   };
 }
-
-export const yearsOfExperience = (doctor: Pick<Doctor, 'experienceSince'>, now = new Date()) =>
-  Math.max(0, now.getFullYear() - doctor.experienceSince);
 
 export const formatMoney = (paise: number, currency = 'INR', locale = 'en-IN') =>
   new Intl.NumberFormat(locale, {

@@ -587,6 +587,10 @@
   .print-only {
     display: block !important;
   }
+  /* Half-A4 staff slip: black and white, never split across pages. */
+  .half-slip {
+    break-inside: avoid;
+  }
   /* Appointment acknowledgement slip: keep its tints and keep it on one page. */
   .ack {
     -webkit-print-color-adjust: exact;

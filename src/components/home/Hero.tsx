@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { CLINIC, DOCTOR } from '@/content/facts';
-import { DOCTOR_PORTRAIT, DOCTOR_PORTRAIT_WIDE } from '@/content/photos';
+import { CLINIC, DOCTOR } from '@/data';
+import { DOCTOR_PORTRAIT, DOCTOR_PORTRAIT_WIDE } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 import { RatingCard } from '@/components/ui/bits';
 import type { NextSlot } from '@/lib/server';

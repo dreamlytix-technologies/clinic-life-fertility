@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { CLINIC } from '@/content/facts';
+import { CLINIC } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 
 /**

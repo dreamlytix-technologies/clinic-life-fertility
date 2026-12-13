@@ -1,24 +1,9 @@
 import Link from 'next/link';
 import { weeklyTable } from '@/core/booking/schedule';
 import type { ClinicSettings } from '@/core/domain';
-import { CLINIC, DOCTOR, LEGAL, LINKS, whatsappLink } from '@/content/facts';
+import { CLINIC, DEVELOPER, DOCTOR, LEGAL, LINKS, whatsappLink } from '@/data';
 import { Icon, LogoMark, type IconName } from '@/components/ui/Icon';
-
-const QUICK_LINKS: [string, string][] = [
-  ['/about', 'About Dr. Roy'],
-  ['/team', 'Our team'],
-  ['/treatments', 'Treatments'],
-  ['/fertility', 'Fertility & IVF'],
-  ['/pregnancy', 'Pregnancy care'],
-  ['/urgent', 'Urgent help'],
-  ['/faq', 'FAQ'],
-];
-
-const SOCIAL: { href: string; icon: IconName; label: string }[] = [
-  { href: LINKS.facebook, icon: 'facebook', label: 'Facebook' },
-  { href: LINKS.youtubeVideo, icon: 'youtube', label: 'YouTube' },
-  { href: LINKS.googleMaps, icon: 'pin', label: 'Google Maps' },
-];
+import { FOOTER_LINKS, SOCIAL_LINKS } from '@/data';
 
 /** Gold double chevron used as the list bullet. */
 function Chevrons() {
@@ -86,7 +71,7 @@ export function SiteFooter({ settings }: { settings: ClinicSettings; demo?: bool
             We aim to give every woman and couple clear answers, a plan they understand and support at each step.
           </p>
           <ul className="mt-6 flex gap-2.5" aria-label="Find us online">
-            {SOCIAL.map((s) => (
+            {SOCIAL_LINKS.map((s) => (
               <li key={s.label}>
                 <a
                   href={s.href}
@@ -105,7 +90,7 @@ export function SiteFooter({ settings }: { settings: ClinicSettings; demo?: bool
         <nav aria-label="Quick links">
           <ColumnTitle>Quick Links</ColumnTitle>
           <ul className="mt-6 grid gap-3 text-[0.88rem]">
-            {QUICK_LINKS.map(([href, label]) => (
+            {FOOTER_LINKS.map(([href, label]) => (
               <li key={href} className="flex gap-2.5">
                 <Chevrons />
                 <Link href={href} className={linkCls}>
@@ -202,12 +187,12 @@ export function SiteFooter({ settings }: { settings: ClinicSettings; demo?: bool
           <p>
             © Copyright {year}. All Rights Reserved. Developed by{' '}
             <a
-              href="https://dreamlytix.com/"
+              href={DEVELOPER.url}
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-gold-pale underline-offset-4 hover:text-cream hover:underline"
             >
-              Dreamlytix
+              {DEVELOPER.name}
               <span className="sr-only"> (opens in a new tab)</span>
             </a>
           </p>

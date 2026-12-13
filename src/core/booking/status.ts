@@ -17,7 +17,7 @@ export const canTransition = (from: BookingStatus, to: BookingStatus) => BOOKING
 
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   PENDING: 'Pending',
-  PAYMENT_PENDING: 'Awaiting payment',
+  PAYMENT_PENDING: 'Pending',
   CONFIRMED: 'Confirmed',
   RESCHEDULED: 'Rescheduled',
   COMPLETED: 'Completed',

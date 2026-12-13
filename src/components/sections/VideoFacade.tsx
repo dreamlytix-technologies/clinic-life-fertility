@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { DOCTOR, LINKS } from '@/content/facts';
+import { DOCTOR, LINKS } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 
 /**

@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { DOCTOR_PORTRAIT } from '@/content/photos';
+import { DOCTOR_PORTRAIT } from '@/data';
 
 /**
  * Decorative, clearly non-photographic artwork for the arched frames (concentric

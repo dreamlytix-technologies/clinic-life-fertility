@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CLINIC, whatsappLink } from '@/content/facts';
+import { CLINIC, whatsappLink } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 
 /** Closing call to action: split card, plum left / cream right. */
@@ -16,8 +16,7 @@ export function ClosingCta({ title = 'Ready when you are', reason }: { title?: s
               {title}. <span className="accent">Choose a time online.</span>
             </h2>
             <p className="relative mt-4 max-w-md text-cream/80">
-              Consultation fee ₹{CLINIC.consultationFeeRupees}. Pay ₹{CLINIC.advanceRupees} online to hold your time; the rest is paid at the
-              centre.
+              Pay an advance of ₹{CLINIC.advanceRupees} online to hold your time.
             </p>
             <Link href={href} className="btn btn-cream relative mt-7">
               Choose a date &amp; time <Icon name="arrow" size={18} />

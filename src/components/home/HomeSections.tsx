@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { DOCTOR } from '@/content/facts';
+import { DOCTOR } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 import { CheckList, LegalNotice, SectionHead } from '@/components/ui/bits';
 import { VideoFacade } from '@/components/sections/VideoFacade';

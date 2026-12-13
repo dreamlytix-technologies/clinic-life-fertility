@@ -1,14 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { Figtree } from 'next/font/google';
-import { BackToTop } from '@/components/layout/BackToTop';
-import { MobileBookPill } from '@/components/layout/MobileBookPill';
-import { NoticeMarquee } from '@/components/layout/NoticeMarquee';
-import { RevealObserver } from '@/components/layout/RevealObserver';
-import { SiteFooter } from '@/components/layout/SiteFooter';
-import { SiteHeader } from '@/components/layout/SiteHeader';
-import { api } from '@/lib/api';
-import { activeNotices } from '@/lib/notices';
-import { isDemo } from '@/lib/server';
 import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site';
 import './globals.css';
 
@@ -19,7 +10,7 @@ const figtree = Figtree({
   variable: '--font-figtree',
 });
 
-// Live data (opening status, in-memory demo store): render per request.
+// Live data (opening status, bookings): render per request.
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
@@ -38,8 +29,11 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [site, demo] = await Promise.all([api.server.site(), isDemo()]);
+/**
+ * Root shell only. The public site's header/footer live in `(site)/layout.tsx`;
+ * the staff panel has its own layout under `admin/`.
+ */
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en-IN" className={`${figtree.variable}`} suppressHydrationWarning>
       <head>
@@ -48,23 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }}
         />
       </head>
-      <body>
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-plum-deep focus:px-5 focus:py-3 focus:text-cream"
-        >
-          Skip to main content
-        </a>
-        <NoticeMarquee notices={activeNotices(site.settings)} />
-        <SiteHeader />
-        <main id="main" tabIndex={-1} className="outline-none">
-          {children}
-        </main>
-        <SiteFooter settings={site.settings} demo={demo} />
-        <MobileBookPill />
-        <BackToTop />
-        <RevealObserver />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

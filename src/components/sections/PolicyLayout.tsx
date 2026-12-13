@@ -1,21 +1,16 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PageHero } from '@/components/ui/bits';
-
-const POLICIES = [
-  { href: '/privacy-policy', label: 'Privacy policy' },
-  { href: '/terms', label: 'Terms of use' },
-  { href: '/cancellation-refund', label: 'Cancellation & refunds' },
-];
+import { POLICY_LINKS } from '@/data';
 
 export function PolicyLayout({ title, path, updated, intro, children }: { title: string; path: string; updated: string; intro: string; children: ReactNode }) {
   return (
     <>
-      <PageHero kicker={`Last updated ${updated}`} title={title} intro={intro} crumbs={[{ href: path, label: title }]} />
+      <PageHero kicker={`Last updated ${updated}`} title={title} intro={intro} />
       <div className="shell grid gap-12 py-14 lg:grid-cols-[14rem_1fr] lg:py-20">
         <nav aria-label="Policies" className="lg:sticky lg:top-32 lg:self-start">
           <ul className="flex flex-wrap gap-2 lg:grid">
-            {POLICIES.map((p) => (
+            {POLICY_LINKS.map((p) => (
               <li key={p.href}>
                 <Link
                   href={p.href}

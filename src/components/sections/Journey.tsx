@@ -1,32 +1,5 @@
 import { SectionHead } from '@/components/ui/bits';
-
-export const JOURNEY_STEPS = [
-  {
-    title: 'Consultation',
-    body: 'A private first conversation with Dr. Roy about your history, cycles and any previous treatment. Both partners are welcome.',
-    note: 'Bring earlier reports and prescriptions',
-  },
-  {
-    title: 'Tests',
-    body: 'Usually an ultrasound scan, hormone blood tests and a semen analysis, some timed to the menstrual cycle.',
-    note: 'For both partners',
-  },
-  {
-    title: 'Treatment plan',
-    body: 'Results explained in plain words, and the options that suit you, from ovulation support or IUI to IVF / ICSI, with costs set out.',
-    note: 'Decided together',
-  },
-  {
-    title: 'Procedure',
-    body: 'The treatment you choose, with monitoring scans along the way and clear instructions at every step.',
-    note: 'Medicines, monitoring, procedure',
-  },
-  {
-    title: 'Follow-up',
-    body: 'A pregnancy test and review. If pregnant, early pregnancy care; if not, an honest talk about what next.',
-    note: 'Support whatever the result',
-  },
-] as const;
+import { JOURNEY_STEPS } from '@/data';
 
 /** Numbered vertical timeline: consultation → tests → treatment plan → procedure → follow-up. */
 export function Journey({ headingLevel = 'h2' }: { headingLevel?: 'h2' | 'h1' }) {

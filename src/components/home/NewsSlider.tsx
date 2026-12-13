@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatPressDate, type PressItem } from '@/content/press';
+import { formatPressDate, type PressItem } from '@/data';
 
 const LANG_CODE: Record<PressItem['language'], string> = { Bengali: 'bn', English: 'en', Hindi: 'hi' };
 import { Icon } from '@/components/ui/Icon';
