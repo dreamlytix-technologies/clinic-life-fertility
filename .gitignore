@@ -14,3 +14,6 @@ next-env.d.ts
 # Documentation stays on the local machine
 /docs/
 /myDocs/
+
+# Env files are local only and never committed
+.env*
