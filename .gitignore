@@ -10,3 +10,7 @@ next-env.d.ts
 .env.*.local
 .DS_Store
 .vercel
+
+# Documentation stays on the local machine
+/docs/
+/myDocs/

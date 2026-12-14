@@ -29,7 +29,7 @@ emails to the console and loses everything on restart. Sign in to `/admin` with
 | Settings seed (built from `src/data.ts`) | `src/core/content/seed.ts` |
 | Photo files | `public/photos/` |
 | Schedule, fee, advance, slot size, LFC reference prefix | `src/core/content/base-seed.ts` |
-| Booking engine, validation, payments, store | `src/core/` (see `docs/ARCHITECTURE.md`) |
+| Booking engine, validation, payments, store | `src/core/` (see `docs/ARCHITECTURE.md`, kept locally) |
 
 Pages: `/`, `/about`, `/treatments`, `/treatments/[slug]`, `/fertility`, `/pregnancy`,
 `/appointment`, `/appointment/confirmation`, `/urgent`, `/contact`, `/faq`,
