@@ -74,6 +74,7 @@ export function Acknowledgement({ b }: { b: PublicBooking }) {
             <div>
               <h1 className="font-display text-[17pt] leading-tight font-bold tracking-[-0.01em] text-plum-deep">Appointment Acknowledgement</h1>
               <p className="mt-1 text-[8.5pt] text-muted">Please show this at the reception desk when you arrive.</p>
+              <p className="mt-1 text-[8.5pt] font-bold text-warn">Demo sample: not a real appointment.</p>
             </div>
             <span
               className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[8.5pt] font-bold ${active && paid ? 'bg-[#E4F1E8] text-ok' : 'bg-gold-soft text-warn'}`}

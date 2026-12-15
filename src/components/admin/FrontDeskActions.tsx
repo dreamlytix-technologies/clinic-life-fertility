@@ -1,17 +1,18 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { formatMoney, GENDER_LABELS, GENDERS, PAY_MODE_LABELS, PAY_MODES, VISIT_REASON_LABELS, VISIT_REASONS, type Gender, type PayMode } from '@/core/domain';
 import { PHONE_INPUT, sanitizePhoneEvent } from '@/lib/phone';
+import { demoFetch } from '@/demo/api';
+import { refreshDemo } from '@/demo/store';
 
 /* Front desk actions on the Appointments list: "Payment" on a Confirmed card and "Add appointment" on a free slot. */
 
 type ApiError = { error?: { message?: string; fields?: Record<string, string> } };
 
 async function send(url: string, body: unknown) {
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  const res = await demoFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (res?.ok) return { ok: true as const };
   const data = ((await res?.json().catch(() => ({}))) ?? {}) as ApiError;
   return { ok: false as const, message: data.error?.message ?? 'Something went wrong. Please try again.', fields: data.error?.fields ?? {} };
@@ -82,7 +83,6 @@ export function PaymentButton(p: {
   paidAtCentre: number;
   due: number;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function PaymentButton(p: {
     setBusy(false);
     if (r.ok) {
       setOpen(false);
-      router.refresh();
+      refreshDemo();
       return;
     }
     setFieldErr(r.fields);
@@ -281,7 +281,6 @@ export function PaymentButton(p: {
 /* ------------------------------------------------------------------ Add appointment (free slot) */
 
 export function FreeSlotCard({ date, slot, timeLabel, dateLabel, fee }: { date: string; slot: string; timeLabel: string; dateLabel: string; fee: string }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -315,7 +314,7 @@ export function FreeSlotCard({ date, slot, timeLabel, dateLabel, fee }: { date: 
     setBusy(false);
     if (r.ok) {
       setOpen(false);
-      router.refresh();
+      refreshDemo();
       return;
     }
     setFieldErr(r.fields);

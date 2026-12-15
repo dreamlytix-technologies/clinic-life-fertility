@@ -254,7 +254,7 @@ export interface PaymentRecord {
 export interface AppointmentRecord {
   id: string;
   reference: string;
-  accessTokenHash: string;
+  accessToken: string;
   type: AppointmentType;
   status: BookingStatus;
   doctorId: string;
@@ -308,7 +308,7 @@ export interface Prescription {
   advice?: string;
   /** YYYY-MM-DD */
   followUp?: string;
-  /** Who wrote the doctor's part (set by the server from the signed-in account). */
+  /** Who wrote the doctor's part (set from the signed-in account). */
   signedBy?: { name: string; role: AdminRole };
   /** Who recorded the nurse's part: vitals, complaints, diagnosis. */
   recordedBy?: { name: string; role: AdminRole };
@@ -317,7 +317,7 @@ export interface Prescription {
   updatedBy: string;
 }
 
-/** What staff send when saving a prescription (timestamps are added by the server). */
+/** What staff send when saving a prescription (timestamps are added on save). */
 export type PrescriptionInput = Omit<Prescription, 'createdAt' | 'updatedAt' | 'updatedBy'>;
 
 /**
@@ -407,7 +407,7 @@ export interface AdminUser {
 }
 
 export interface AdminSession {
-  tokenHash: string;
+  token: string;
   userId: string;
   expiresAt: string;
   createdAt: string;

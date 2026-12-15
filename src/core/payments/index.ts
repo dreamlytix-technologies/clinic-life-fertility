@@ -1,36 +1,28 @@
-import { MockProvider } from './mock';
-import type { PaymentProvider } from './provider';
-import { PaymentConfigError } from './provider';
-import { RazorpayProvider } from './razorpay';
+/**
+ * Demo checkout: no payment gateway is connected and no money moves.
+ * It keeps the steps of a real one (open order → pay → confirm), so the booking flow works the same.
+ */
+import { randomBytes, toHex } from '../ids';
 
-export type { ClientCheckout, PaymentProvider } from './provider';
-export { MockProvider };
-
-const g = globalThis as unknown as { __lfcPayment?: PaymentProvider };
-
-/** Resolve the configured provider once per process. Server-only. */
-export function getPaymentProvider(): PaymentProvider {
-  if (g.__lfcPayment) return g.__lfcPayment;
-  const name = (process.env.PAYMENT_PROVIDER ?? 'mock').toLowerCase();
-  let provider: PaymentProvider;
-  switch (name) {
-    case 'razorpay':
-      provider = new RazorpayProvider(
-        process.env.RAZORPAY_KEY_ID ?? '',
-        process.env.RAZORPAY_KEY_SECRET ?? '',
-        process.env.RAZORPAY_WEBHOOK_SECRET,
-      );
-      break;
-    // case 'cashfree': provider = new CashfreeProvider(...); break;
-    // case 'stripe':   provider = new StripeProvider(...);   break;
-    case 'mock':
-      if (process.env.NODE_ENV === 'production' && process.env.ALLOW_MOCK_PAYMENTS !== 'true' && process.env.VERCEL_ENV === 'production')
-        throw new PaymentConfigError('Mock payments are disabled in production. Set PAYMENT_PROVIDER=razorpay.');
-      provider = new MockProvider(process.env.MOCK_PAYMENT_SECRET);
-      break;
-    default:
-      throw new PaymentConfigError(`Unknown PAYMENT_PROVIDER "${name}"`);
-  }
-  g.__lfcPayment = provider;
-  return provider;
+export interface ClientCheckout {
+  orderId: string;
+  amount: number; // paise
+  currency: string;
 }
+
+export const PAYMENT_PROVIDER = 'mock';
+
+const id = (prefix: string) => `${prefix}_demo_${toHex(randomBytes(7))}`;
+/** Payments "approved" by the demo checkout on this page: paymentId → orderId. */
+const approved = new Map<string, string>();
+
+export const createOrder = (amount: number, currency: string): ClientCheckout => ({ orderId: id('order'), amount, currency });
+
+export function simulatePayment(orderId: string, outcome: 'success' | 'failure') {
+  const paymentId = id('pay');
+  if (outcome === 'failure') return { ok: false as const, orderId, paymentId, reason: 'Payment declined (demo)' };
+  approved.set(paymentId, orderId);
+  return { ok: true as const, orderId, paymentId };
+}
+
+export const isApproved = (orderId: string, paymentId: string) => approved.get(paymentId) === orderId;

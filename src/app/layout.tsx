@@ -10,14 +10,13 @@ const figtree = Figtree({
   variable: '--font-figtree',
 });
 
-// Live data (opening status, bookings): render per request.
-export const dynamic = 'force-dynamic';
-
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
   description: DEFAULT_DESCRIPTION,
   applicationName: SITE_NAME,
+  // Demo: keep every page out of Google until the clinic has approved the content.
+  robots: { index: false, follow: false },
   formatDetection: { telephone: false },
   openGraph: { siteName: SITE_NAME, locale: 'en_IN', type: 'website' },
   twitter: { card: 'summary_large_image' },

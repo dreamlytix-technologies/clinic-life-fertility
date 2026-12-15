@@ -1,7 +1,7 @@
 /**
  * Mobile number fields: only digits can be typed, at most 10.
  * A pasted "+91 98765-43210" or "098765 43210" is trimmed to the 10-digit number.
- * The server still validates with phoneSchema (src/core/validation.ts).
+ * Saving still validates with phoneSchema (src/core/validation.ts).
  */
 export function cleanPhone(raw: string): string {
   let d = raw.replace(/\D/g, '');

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePath } from '@/lib/usePath';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CLINIC, whatsappLink } from '@/data';
@@ -30,7 +30,7 @@ const isActive = (path: string, href: string) => path === href || path.startsWit
  * and the booking button right. Below lg it becomes wordmark + menu.
  */
 export function SiteHeader() {
-  const path = usePathname();
+  const path = usePath();
   const [open, setOpen] = useState(false);
   const sheet = useRef<HTMLDivElement>(null);
   useDialog(open, sheet, () => setOpen(false));

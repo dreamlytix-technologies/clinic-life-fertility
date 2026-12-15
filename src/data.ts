@@ -6,8 +6,8 @@
  * Components and pages import what they need from '@/data'; nothing here talks to a server,
  * so client components can import it too.
  *
- * Business settings that staff change in the panel (hours, fee, closures) live in the
- * database, seeded from src/core/content/base-seed.ts.
+ * Business settings (hours, fee, closures) start from src/core/content/base-seed.ts; changes made in
+ * the staff panel are kept in the browser (see src/demo/store.ts).
  */
 import type { GalleryCategory, VisitReason } from '@/core/domain';
 import type { IconName } from '@/components/ui/Icon';
@@ -59,7 +59,7 @@ export const CLINIC = {
   hoursLabel: 'Mon–Sat · 10:00 AM – 2:00 PM',
   hoursShort: 'Mon–Sat 10–2',
   /** Total visit fee: ₹210 online advance + ₹400 at the centre. */
-  /** Staff panel / server only: never shown on the public website (it shows only the advance). */
+  /** Staff panel only: never shown on the public website (it shows only the advance). */
   consultationFeeRupees: 610,
   /** Thursday is a half day (10:00 AM – 2:00 PM) and the visit costs ₹710 in total (₹210 online + ₹500 at the centre). */
   thursdayFeeRupees: 710,

@@ -1,10 +1,10 @@
 'use client';
-import { usePathname } from 'next/navigation';
+import { usePath } from '@/lib/usePath';
 import { useEffect } from 'react';
 
 /** Subtle reveal-on-scroll for elements marked [data-reveal]. Respects reduced motion via CSS. */
 export function RevealObserver() {
-  const pathname = usePathname();
+  const pathname = usePath();
   useEffect(() => {
     const els = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]:not(.is-revealed)'));
     if (!('IntersectionObserver' in window)) {

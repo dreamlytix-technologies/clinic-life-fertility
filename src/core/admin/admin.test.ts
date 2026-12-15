@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createSeed } from '../content/base-seed';
-import { getPaymentProvider, MockProvider } from '../payments';
+import { simulatePayment } from '../payments';
 import { BookingError, createBooking, verifyPayment } from '../booking/service';
 import { zonedToUtc } from '../booking/time';
 import { MemoryStore } from '../store/memory';
-import { hashPassword, identify, login, logout, verifyPassword } from './auth';
+import { DEMO_PASSWORD, hashPassword, identify, login, logout, verifyPassword } from './auth';
 import { appointmentPatchSchema, changeOwnPassword, createStaffBooking, recordCentrePayment, createStaffAccount, createStaffAccountWithPassword, resetStaffPassword, staffDayAvailability, updateStaffAccount } from './service';
-
-process.env.PAYMENT_PROVIDER = 'mock';
 
 const seed = createSeed({
   clinic: {
@@ -45,38 +43,41 @@ async function confirmed(store: MemoryStore, slot: string, name: string, phone: 
     },
     MONDAY_9AM,
   );
-  const provider = getPaymentProvider() as MockProvider;
-  const sim = provider.simulate(res.checkout!.orderId, 'success');
+  const sim = simulatePayment(res.checkout!.orderId, 'success');
   assert.ok(sim.ok);
-  await verifyPayment(store, { reference: res.reference, token: res.token, orderId: sim.orderId, paymentId: sim.paymentId, signature: sim.signature }, MONDAY_9AM);
+  await verifyPayment(store, { reference: res.reference, token: res.token, orderId: sim.orderId, paymentId: sim.paymentId }, MONDAY_9AM);
   return (await store.findByReference(res.reference))!;
 }
 
-test('passwords are hashed with scrypt and verified', async () => {
+test('passwords are hashed and verified', async () => {
   const h = await hashPassword('correct horse battery');
-  assert.match(h, /^scrypt\$/);
+  assert.match(h, /^pbkdf2\$/);
   assert.equal(await verifyPassword('correct horse battery', h), true);
   assert.equal(await verifyPassword('wrong password!!', h), false);
 });
 
-test('first sign-in creates the owner from ADMIN_EMAIL / ADMIN_PASSWORD; sessions work and end on logout', async () => {
-  const store = new MemoryStore(seed);
-  process.env.ADMIN_EMAIL = 'Owner@Clinic.test';
-  process.env.ADMIN_PASSWORD = 'a-long-password-1';
-  try {
-    assert.equal(await login(store, 'owner@clinic.test', 'nope-nope-nope'), null);
-    const ok = await login(store, 'OWNER@clinic.test', 'a-long-password-1');
-    assert.ok(ok);
-    assert.equal(ok.user.role, 'ADMIN');
-    assert.equal((await identify(store, ok.token))?.email, 'owner@clinic.test');
-    await logout(store, ok.token);
-    assert.equal(await identify(store, ok.token), null);
-    // Owner is created once only.
-    assert.equal(await store.countAdmins(), 1);
-  } finally {
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD;
+test('sample staff: one account per role signs in with the demo password; sessions end on logout', async () => {
+  const { createSampleStore, SAMPLE_STAFF } = await import('../store/sample');
+  const store = await createSampleStore(seed);
+  assert.equal(await login(store, SAMPLE_STAFF[0]!.email, 'nope-nope-nope'), null);
+  for (const s of SAMPLE_STAFF) {
+    const ok = await login(store, s.email.toUpperCase(), DEMO_PASSWORD);
+    assert.equal(ok?.user.role, s.role);
+    assert.equal((await identify(store, ok!.token))?.email, s.email);
+    await logout(store, ok!.token);
+    assert.equal(await identify(store, ok!.token), null);
   }
+});
+
+test('demo data survives a page reload: dump → JSON → restore', async () => {
+  const store = new MemoryStore(seed);
+  const a = await confirmed(store, '10:00', 'Rita Sen', '9000000001');
+  await store.setSlotBlocked('STANDARD', '2026-11-16', '11:00', true);
+  await createStaffAccount(store, { name: 'Desk', email: 'desk@x.test', role: 'STAFF', password: 'desk-pass-123' });
+  const again = new MemoryStore(seed).restore(JSON.parse(JSON.stringify(store.dump())));
+  assert.deepEqual(await again.findById(a.id), JSON.parse(JSON.stringify(a)));
+  assert.equal((await again.listSlotBlocks('STANDARD', '2026-11-16')).length, 1);
+  assert.ok(await login(again, 'desk@x.test', 'desk-pass-123'));
 });
 
 test('expired sessions and deactivated accounts are rejected', async () => {

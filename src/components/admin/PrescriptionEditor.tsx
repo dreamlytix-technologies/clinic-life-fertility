@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DateField } from "@/components/ui/DateField";
 import { Icon } from "@/components/ui/Icon";
@@ -16,6 +15,8 @@ import {
 } from "@/core/domain";
 import { Card, CardTitle } from "./ui";
 import { RX_COMMON_MEDICINES, RX_DOSES, RX_WHEN } from '@/data';
+import { demoFetch } from "@/demo/api";
+import { refreshDemo } from "@/demo/store";
 
 type Row = { name: string; dose: string; when: string; duration: string };
 
@@ -51,13 +52,12 @@ const byLine = (who: Prescription["signedBy"], fallback: string) =>
 
 /** Save one part of the prescription; refreshes the page on success. */
 function useRxSave(id: string, part: RxPart, okText: string) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   async function save(body: Record<string, unknown>) {
     setBusy(true);
     setMsg(null);
-    const res = await fetch(`/api/admin/appointments/${id}/prescription`, {
+    const res = await demoFetch(`/api/admin/appointments/${id}/prescription`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, part }),
@@ -73,7 +73,7 @@ function useRxSave(id: string, part: RxPart, okText: string) {
       return false;
     }
     setMsg({ ok: true, text: okText });
-    router.refresh();
+    refreshDemo();
     return true;
   }
   return { busy, msg, save };
@@ -351,7 +351,7 @@ export function PrescriptionEditor({
 
   const print = saved && canPrint && (
     <a
-      href={`/admin/rx/${a.id}?print=1`}
+      href={`/admin/rx?id=${a.id}&print=1`}
       target="_blank"
       rel="noreferrer"
       className="btn btn-plum !min-h-8 !px-3 !py-0.5 !text-[0.78rem]"

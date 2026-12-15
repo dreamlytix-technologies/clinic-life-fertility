@@ -1,12 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePath } from '@/lib/usePath';
 import { CLINIC } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 
 /** Sticky "Book consultation" pill on small screens (hidden in the booking flow itself). */
 export function MobileBookPill() {
-  const path = usePathname();
+  const path = usePath();
   if (path.startsWith('/appointment')) return null;
   return (
     <div

@@ -1,25 +1,39 @@
-# Life Fertility Centre, Malda
+# Life Fertility Centre, Malda (static client demo)
 
-Website and online consultation booking for Dr. Debchandan Roy, Life Fertility Centre
-(gynaecology, fertility/IVF, pregnancy care). Next.js 16, React 19, Tailwind 4, Zod, MongoDB Atlas.
-Local only: not deployed.
+Website, online consultation booking and staff panel for Dr. Debchandan Roy, Life Fertility Centre
+(gynaecology, fertility/IVF, pregnancy care). Next.js 16 static export, React 19, Tailwind 4, Zod.
 
-Built from a copy of the LittleBloom app; same colour tokens, new design (see `DESIGN.md`).
+**This branch is a demo: no server, no database, no payment gateway, no email, no env variables.**
+The full app (API, MongoDB Atlas, Razorpay, Resend) is on `main`.
 
 ## Run
 
 ```bash
 npm install
-npm test                 # booking and staff-panel tests (37)
+npm test                 # booking and staff-panel tests (39)
 npm run dev              # http://localhost:3103
-npm run build            # production build
+npm run build            # writes the site to out/
+npm run start:local      # serves out/ on http://localhost:3103
 ```
 
-Set `MONGODB_URI` (MongoDB Atlas) to keep data. Without it the app keeps everything in
-memory: it starts **empty** (no demo bookings or staff), uses a mock payment checkout, logs
-emails to the console and loses everything on restart. Sign in to `/admin` with
-`ADMIN_EMAIL` / `ADMIN_PASSWORD`, then add other staff on the Users page. Copy
-`.env.example` to `.env.local` to configure MongoDB, Razorpay and Resend.
+## Deploy
+
+`npm run build` writes plain files to `out/`, which any static host can serve.
+
+- **Vercel:** import the repo and choose this branch. No settings needed.
+- **Railway:** choose this branch. `railway.json` builds it and `npm start` serves `out/`.
+- **Netlify or others:** build command `npm run build`, publish folder `out`.
+
+With a custom domain, set `NEXT_PUBLIC_SITE_URL` at build time so link previews show the right address.
+
+## How the demo works
+
+- Bookings, payments, prescriptions, notices and staff accounts run in the visitor's browser on made-up
+  sample data, saved in localStorage. Nothing is sent anywhere, and each visitor has their own copy.
+- The sample data is made again every day (dates are relative to today). "Reset demo" in the staff panel does it at once.
+- Staff panel: `/admin`. The sign-in page has one button per role (Admin, Doctor, Jr. Doctor, Front desk).
+- Demo notes are shown on the booking form, the confirmation and the panel, and every page is `noindex`,
+  so nobody takes it for the live site.
 
 ## Where things are
 
@@ -28,8 +42,10 @@ emails to the console and loses everything on restart. Sign in to `/admin` with
 | **All static content**: clinic facts, photos, treatments, FAQs, team, press, notices, menus, page lists, staff-panel lists (Rx medicines, slip notes) | `src/data.ts` |
 | Settings seed (built from `src/data.ts`) | `src/core/content/seed.ts` |
 | Photo files | `public/photos/` |
-| Schedule, fee, advance, slot size, LFC reference prefix | `src/core/content/base-seed.ts` |
-| Booking engine, validation, payments, store | `src/core/` (see `docs/ARCHITECTURE.md`, kept locally) |
+| Schedule, fee, advance, slot size, LFC reference prefix | `src/core/content/base-seed.ts`, `src/core/content/seed.ts` |
+| Booking, roles, prescription and report rules | `src/core/` |
+| Demo: browser storage, stand-in API, page loader | `src/demo/` |
+| Sample patients and staff | `src/core/store/sample.ts` |
 
 Pages: `/`, `/about`, `/treatments`, `/treatments/[slug]`, `/fertility`, `/pregnancy`,
 `/appointment`, `/appointment/confirmation`, `/urgent`, `/contact`, `/faq`,
@@ -49,7 +65,7 @@ tells patients to call or go to hospital.
 - Exact map pin (`CLINIC.geo`), Google Business Profile URL, review URL.
 - JustDial / JustOPD URLs (`LINKS.justdial`, `LINKS.justopd`); hidden while `null`.
 - Holiday/closure dates in `base-seed.ts` (copied from the template).
-- `NEXT_PUBLIC_SITE_URL`, real payment keys, email sender.
+- `NEXT_PUBLIC_SITE_URL`, real payment keys, email sender (on `main`).
 
 ## Open follow-ups
 

@@ -4,7 +4,7 @@ import { Location } from '@/components/sections/Location';
 import { Icon } from '@/components/ui/Icon';
 import { PageHero } from '@/components/ui/bits';
 import { JsonLd } from '@/components/ui/JsonLd';
-import { api } from '@/lib/api';
+import { site } from '@/lib/siteData';
 import { crumbs, practiceJsonLd } from '@/lib/seo';
 import { pageMetadata } from '@/lib/site';
 
@@ -15,8 +15,7 @@ export const metadata = pageMetadata({
   path: '/contact',
 });
 
-export default async function ContactPage() {
-  const site = await api.server.site();
+export default function ContactPage() {
   return (
     <>
       <JsonLd data={practiceJsonLd(site.settings, site.doctor, site.services)} />

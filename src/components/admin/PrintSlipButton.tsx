@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 
 /**
- * "Print slip" without leaving the page: loads the half-A4 slip (/admin/slip/:id) in a hidden frame
+ * "Print slip" without leaving the page: loads the half-A4 slip (/admin/slip?id=…) in a hidden frame
  * and opens the browser's print dialog for it straight away.
  */
 export function PrintSlipButton({ id, className, iconSize = 14 }: { id: string; className?: string; iconSize?: number }) {
@@ -25,8 +25,10 @@ export function PrintSlipButton({ id, className, iconSize = 14 }: { id: string; 
       setBusy(false);
       setTimeout(() => frame.remove(), 500);
     };
-    frame.onload = () => {
+    frame.onload = async () => {
       const w = frame.contentWindow;
+      // The slip is drawn in the browser just after the page loads: wait for it (up to 10 s).
+      for (let i = 0; i < 100 && w && !w.document.querySelector('[data-slip], [data-live-missing]'); i++) await new Promise((r) => setTimeout(r, 100));
       if (!w || !w.document.querySelector('[data-slip]')) {
         // Not allowed (e.g. not paid yet) or signed out: never print a wrong page.
         cleanup();
@@ -41,7 +43,7 @@ export function PrintSlipButton({ id, className, iconSize = 14 }: { id: string; 
         setTimeout(cleanup, 1000);
       }, 250);
     };
-    frame.src = `/admin/slip/${id}`;
+    frame.src = `/admin/slip/?id=${id}`;
     document.body.appendChild(frame);
   }
 

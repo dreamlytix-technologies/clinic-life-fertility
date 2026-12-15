@@ -1,7 +1,7 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { refreshDemo } from '@/demo/store';
 import { HoldCountdown } from './Countdown';
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -35,6 +35,5 @@ export function PrintButton() {
 }
 
 export function PendingCountdown({ until }: { until?: string }) {
-  const router = useRouter();
-  return <HoldCountdown until={until} onExpire={() => router.refresh()} />;
+  return <HoldCountdown until={until} onExpire={refreshDemo} />;
 }

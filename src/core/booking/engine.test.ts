@@ -8,10 +8,8 @@ import { getEmergencyStatus } from './emergency';
 import { resolveDayHours } from './schedule';
 import { createBooking, verifyPayment, BookingError } from './service';
 import { zonedToUtc } from './time';
-import { getPaymentProvider, MockProvider } from '../payments';
+import { simulatePayment } from '../payments';
 import { bookingRequestSchema } from '../validation';
-
-process.env.PAYMENT_PROVIDER = 'mock';
 
 const seed = createSeed({
   clinic: {
@@ -144,34 +142,32 @@ test('price comes from settings, not the client; reference uses the LFC prefix',
   assert.match(res.reference, /^LFC-261116-[0-9A-Z]{5}$/);
 });
 
-test('payment is verified server-side and confirms the booking', async () => {
+test('only an approved payment confirms the booking', async () => {
   const store = new MemoryStore(seed);
   const res = await createBooking(store, body('12:15'), MONDAY_9AM);
-  const provider = getPaymentProvider() as MockProvider;
-  const sim = provider.simulate(res.checkout!.orderId, 'success');
+  const sim = simulatePayment(res.checkout!.orderId, 'success');
   assert.ok(sim.ok);
   await assert.rejects(
-    verifyPayment(store, { reference: res.reference, token: res.token, orderId: sim.orderId, paymentId: sim.paymentId, signature: 'f'.repeat(64) }, MONDAY_9AM),
-    (e) => e instanceof BookingError && e.code === 'SIGNATURE_INVALID',
+    verifyPayment(store, { reference: res.reference, token: res.token, orderId: sim.orderId, paymentId: 'pay_made_up' }, MONDAY_9AM),
+    (e) => e instanceof BookingError && e.code === 'PAYMENT_INVALID',
   );
-  const ok = await verifyPayment(store, { reference: res.reference, token: res.token, orderId: sim.orderId, paymentId: sim.paymentId, signature: sim.signature }, MONDAY_9AM);
+  const ok = await verifyPayment(store, { reference: res.reference, token: res.token, orderId: sim.orderId, paymentId: sim.paymentId }, MONDAY_9AM);
   assert.equal(ok.status, 'CONFIRMED');
 });
 
 test('late payment after the hold expired and the slot was re-booked → refund, never overbook', async () => {
   const store = new MemoryStore(seed);
-  const provider = getPaymentProvider() as MockProvider;
   const late = await createBooking(store, body('12:30', 'Late Payer'), MONDAY_9AM);
   const t11 = new Date(MONDAY_9AM.getTime() + 11 * 60_000);
   const taker = await createBooking(store, body('12:30', 'Second Patient', { contactNumber: '91234 56789' }), t11);
-  const simTaker = provider.simulate(taker.checkout!.orderId, 'success');
+  const simTaker = simulatePayment(taker.checkout!.orderId, 'success');
   assert.ok(simTaker.ok);
-  await verifyPayment(store, { reference: taker.reference, token: taker.token, orderId: simTaker.orderId, paymentId: simTaker.paymentId, signature: simTaker.signature }, t11);
+  await verifyPayment(store, { reference: taker.reference, token: taker.token, orderId: simTaker.orderId, paymentId: simTaker.paymentId }, t11);
 
-  const sim = provider.simulate(late.checkout!.orderId, 'success');
+  const sim = simulatePayment(late.checkout!.orderId, 'success');
   assert.ok(sim.ok);
   const t12 = new Date(MONDAY_9AM.getTime() + 12 * 60_000);
-  const res = await verifyPayment(store, { reference: late.reference, token: late.token, orderId: sim.orderId, paymentId: sim.paymentId, signature: sim.signature }, t12);
+  const res = await verifyPayment(store, { reference: late.reference, token: late.token, orderId: sim.orderId, paymentId: sim.paymentId }, t12);
   assert.equal(res.outcome, 'LATE_REFUND_REQUIRED');
   assert.equal(res.status, 'REFUND_PENDING');
   const occ = await store.getOccupancy('2026-11-16', 'STANDARD', t12);

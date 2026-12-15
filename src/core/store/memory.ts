@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import type { AdminRole, AdminSession, AdminUser, AppointmentRecord, BookingStatus, ClinicSeed, PaymentRecord, RxPartInput, ScheduleException, SlotPool } from '../domain';
 import type { OccupancyMap, SlotOccupancy } from '../booking/slots';
 import type { NoticeRecord } from '../../data';
 import { normalizeRole } from '../admin/roles';
 import { canTransition } from '../booking/status';
+import { randomId } from '../ids';
 import { applyPatch, applyPrescription, applyStatus, mergeExceptions, occupies } from './shared';
 import type {
   AppointmentFilter,
@@ -34,14 +34,12 @@ export { occupies } from './shared';
 const clone = <T>(v: T): T => structuredClone(v);
 
 /**
- * Demo / test store. Same contract and same concurrency guarantees as the
- * Prisma store within one process. Data resets on restart.
+ * Keeps everything in memory. The demo saves `dump()` in the browser after every change and
+ * starts again from it with `restore()` (see src/demo/store.ts).
  */
 export class MemoryStore implements ClinicStore {
-  readonly kind = 'memory' as const;
   private appointments = new Map<string, AppointmentRecord>();
   private slotOverrides = new Map<string, SlotOccupancy>(); // `${pool}|${date}|${start}`
-  private webhookEvents = new Set<string>();
   private contactMessages: (ContactMessageInput & { id: string; createdAt: string; handled?: boolean; handledBy?: string; handledAt?: string })[] = [];
   private staffExceptions = new Map<string, ScheduleException>();
   private staffNotices = new Map<string, NoticeRecord>();
@@ -49,7 +47,30 @@ export class MemoryStore implements ClinicStore {
   private admins = new Map<string, AdminUser>();
   private sessions = new Map<string, AdminSession>();
 
-  constructor(private readonly seed: ClinicSeed) {}
+  constructor(private readonly seed: ClinicSeed, appointments: AppointmentRecord[] = []) {
+    for (const a of appointments) this.appointments.set(a.id, clone(a));
+  }
+
+  /** Everything that can change, as plain JSON. */
+  dump() {
+    return {
+      appointments: [...this.appointments],
+      slotOverrides: [...this.slotOverrides],
+      staffExceptions: [...this.staffExceptions],
+      staffNotices: [...this.staffNotices],
+      admins: [...this.admins],
+      sessions: [...this.sessions],
+    };
+  }
+  restore(d: ReturnType<MemoryStore['dump']>) {
+    this.appointments = new Map(d.appointments);
+    this.slotOverrides = new Map(d.slotOverrides);
+    this.staffExceptions = new Map(d.staffExceptions);
+    this.staffNotices = new Map(d.staffNotices);
+    this.admins = new Map(d.admins);
+    this.sessions = new Map(d.sessions);
+    return this;
+  }
 
   async getSettings() {
     const s = clone(this.seed.settings);
@@ -130,7 +151,7 @@ export class MemoryStore implements ClinicStore {
         };
 
       const ts = now.toISOString();
-      const record: AppointmentRecord = { ...clone(input.appointment), id: randomUUID(), payments: [], createdAt: ts, updatedAt: ts };
+      const record: AppointmentRecord = { ...clone(input.appointment), id: randomId(), payments: [], createdAt: ts, updatedAt: ts };
       this.appointments.set(record.id, record);
       return { ok: true, appointment: clone(record) };
     });
@@ -152,7 +173,7 @@ export class MemoryStore implements ClinicStore {
   async addPayment(appointmentId: string, payment: Omit<PaymentRecord, 'id' | 'createdAt' | 'refundedAmount'>) {
     const a = this.appointments.get(appointmentId);
     if (!a) throw new Error('Appointment not found');
-    const record: PaymentRecord = { ...payment, id: randomUUID(), refundedAmount: 0, createdAt: new Date().toISOString() };
+    const record: PaymentRecord = { ...payment, id: randomId(), refundedAmount: 0, createdAt: new Date().toISOString() };
     a.payments.push(record);
     a.updatedAt = record.createdAt;
     return clone(record);
@@ -202,13 +223,6 @@ export class MemoryStore implements ClinicStore {
     }
   }
 
-  async claimWebhookEvent(provider: string, eventId: string) {
-    const key = `${provider}:${eventId}`;
-    if (this.webhookEvents.has(key)) return false;
-    this.webhookEvents.add(key);
-    return true;
-  }
-
   async updateStatus(id: string, to: BookingStatus, actor = 'system', note?: string) {
     const a = this.appointments.get(id);
     if (!a) throw new Error('Appointment not found');
@@ -240,7 +254,7 @@ export class MemoryStore implements ClinicStore {
   }
 
   async createContactMessage(input: ContactMessageInput) {
-    const id = randomUUID();
+    const id = randomId();
     this.contactMessages.push({ ...input, id, createdAt: new Date().toISOString() });
     return { id };
   }
@@ -337,7 +351,7 @@ export class MemoryStore implements ClinicStore {
   }
   async createAdmin(input: { email: string; name: string; mobile?: string; role: AdminRole; passwordHash: string }) {
     if (await this.findAdminByEmail(input.email)) throw new Error('An account with this email already exists');
-    const u: AdminUser = { ...input, email: input.email.toLowerCase(), id: randomUUID(), active: true, createdAt: new Date().toISOString() };
+    const u: AdminUser = { ...input, email: input.email.toLowerCase(), id: randomId(), active: true, createdAt: new Date().toISOString() };
     this.admins.set(u.id, u);
     return clone(u);
   }
@@ -348,19 +362,19 @@ export class MemoryStore implements ClinicStore {
     return clone(u);
   }
   async createSession(session: AdminSession) {
-    this.sessions.set(session.tokenHash, clone(session));
+    this.sessions.set(session.token, clone(session));
   }
-  async findSession(tokenHash: string, now: Date) {
-    const sess = this.sessions.get(tokenHash);
+  async findSession(token: string, now: Date) {
+    const sess = this.sessions.get(token);
     if (!sess) return null;
     if (new Date(sess.expiresAt) <= now) {
-      this.sessions.delete(tokenHash);
+      this.sessions.delete(token);
       return null;
     }
     return clone(sess);
   }
-  async deleteSession(tokenHash: string) {
-    this.sessions.delete(tokenHash);
+  async deleteSession(token: string) {
+    this.sessions.delete(token);
   }
   async deleteSessionsForUser(userId: string) {
     for (const [k, v] of this.sessions) if (v.userId === userId) this.sessions.delete(k);

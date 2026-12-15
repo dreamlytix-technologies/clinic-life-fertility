@@ -1,5 +1,0 @@
-import { api } from '@/lib/api';
-
-export const dynamic = 'force-dynamic';
-export const GET = api.adminUsers;
-export const POST = api.adminCreateUser;

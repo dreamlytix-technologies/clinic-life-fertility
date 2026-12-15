@@ -1,14 +1,11 @@
-import { redirect } from 'next/navigation';
 import { LoginForm } from '@/components/admin/LoginForm';
 import { ArchArt } from '@/components/ui/Art';
 import { Icon, LogoMark } from '@/components/ui/Icon';
-import { currentAdmin } from '@/lib/admin';
 import { LOGIN_POINTS } from '@/data';
 
 export const metadata = { title: 'Sign in' };
 
-export default async function AdminLoginPage() {
-  if (await currentAdmin()) redirect('/admin');
+export default function AdminLoginPage() {
   const year = new Date().getFullYear();
 
   return (

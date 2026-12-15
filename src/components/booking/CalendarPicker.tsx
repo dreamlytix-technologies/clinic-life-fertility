@@ -34,7 +34,7 @@ function monthCells(month: string): (string | null)[] {
 }
 
 export interface CalendarPickerProps {
-  /** The bookable window from the server (today first). Dates outside it are shown but cannot be chosen. */
+  /** The bookable window (today first). Dates outside it are shown but cannot be chosen. */
   dates: BookableDate[];
   value: string | null;
   onChange: (date: string) => void;
