@@ -4,14 +4,14 @@ import { CLINIC, DOCTOR } from '@/data';
 import { DOCTOR_PORTRAIT, DOCTOR_PORTRAIT_WIDE } from '@/data';
 import { Icon } from '@/components/ui/Icon';
 import { RatingCard } from '@/components/ui/bits';
-import type { NextSlot } from '@/lib/server';
+import { NextFreeTime } from './NextFreeTime';
 
 /**
  * Home hero: dark plum stage, text left, the doctor in a round frame inside
  * gold orbit rings (echoing the logo) on the right. Deliberately unlike the
  * light, arched portrait on /about.
  */
-export function Hero({ next }: { next: NextSlot | null }) {
+export function Hero() {
   const photo = DOCTOR_PORTRAIT_WIDE ?? DOCTOR_PORTRAIT;
   const facts = [
     { label: 'Experience', value: DOCTOR.experienceLabel },
@@ -90,7 +90,7 @@ export function Hero({ next }: { next: NextSlot | null }) {
             </span>
             <span className="leading-tight">
               <span className="block text-[0.66rem] font-bold tracking-[0.16em] text-gold-ink uppercase">Next free time</span>
-              <span className="block text-[0.88rem] font-semibold">{next ? `${next.dayLabel}, ${next.label}` : 'Call to book'}</span>
+              <span className="block text-[0.88rem] font-semibold"><NextFreeTime /></span>
             </span>
           </Link>
 

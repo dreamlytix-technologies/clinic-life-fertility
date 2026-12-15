@@ -7,7 +7,7 @@ import { DoctorPortrait } from '@/components/ui/Art';
 import { Icon } from '@/components/ui/Icon';
 import { RatingCard } from '@/components/ui/bits';
 import { JsonLd } from '@/components/ui/JsonLd';
-import { api } from '@/lib/api';
+import { site } from '@/lib/siteData';
 import { crumbs, practiceJsonLd } from '@/lib/seo';
 import { pageMetadata } from '@/lib/site';
 
@@ -18,8 +18,7 @@ export const metadata = pageMetadata({
   path: '/about',
 });
 
-export default async function AboutPage() {
-  const site = await api.server.site();
+export default function AboutPage() {
   const areas = [
     { title: 'Fertility', items: treatmentsIn('Fertility') },
     { title: 'Gynaecology', items: treatmentsIn('Gynaecology') },

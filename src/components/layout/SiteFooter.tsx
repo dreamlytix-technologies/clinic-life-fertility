@@ -34,7 +34,7 @@ function ContactItem({ icon, children }: { icon: IconName; children: React.React
   );
 }
 
-export function SiteFooter({ settings }: { settings: ClinicSettings; demo?: boolean }) {
+export function SiteFooter({ settings }: { settings: ClinicSettings }) {
   const days = weeklyTable(settings.weekly);
   const year = new Date().getFullYear();
   const linkCls = 'text-cream/75 transition hover:text-gold-pale';

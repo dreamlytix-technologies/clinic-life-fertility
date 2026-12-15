@@ -207,7 +207,7 @@ export function computeDayAvailability(args: {
   };
 }
 
-/** Validate that a specific slot is bookable right now. Used on the server before reserving. */
+/** Validate that a specific slot is bookable right now. Used before reserving. */
 export function assertSlotBookable(day: DayAvailability, start: string):
   | { ok: true; slot: SlotAvailability }
   | { ok: false; code: 'SLOT_NOT_FOUND' | 'SLOT_FULL' | 'SLOT_PAST' | 'SLOT_UNAVAILABLE' | 'DAY_CLOSED'; message: string } {

@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DateField } from "@/components/ui/DateField";
 import { Icon } from "@/components/ui/Icon";
@@ -14,6 +13,8 @@ import type { ScheduleException } from "@/core/domain";
 import type { NoticeRecord, NoticeTone } from '@/data';
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { Card, CardTitle } from "./ui";
+import { demoFetch } from "@/demo/api";
+import { refreshDemo } from "@/demo/store";
 
 type Upcoming = ScheduleException & { editable: boolean };
 type NoticeRow = NoticeRecord & { editable: boolean };
@@ -26,7 +27,7 @@ const TONES: { value: NoticeTone; label: string; chip: string }[] = [
 type ApiErr = { error?: { message?: string } };
 
 async function send(url: string, method: string, body?: unknown) {
-  const res = await fetch(url, {
+  const res = await demoFetch(url, {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -61,7 +62,6 @@ function DayChanges({
   upcoming: Upcoming[];
   notices: NoticeRow[];
 }) {
-  const router = useRouter();
   const [type, setType] = useState<"HOLIDAY" | "SPECIAL_HOURS" | "NOTICE">(
     "HOLIDAY",
   );
@@ -89,7 +89,7 @@ function DayChanges({
         ok: true,
         text: "Notice added. It shows at the top of the website on those dates.",
       });
-      return router.refresh();
+      return refreshDemo();
     }
     const r = await send("/api/admin/schedule", "POST", {
       date: f.get("date"),
@@ -103,7 +103,7 @@ function DayChanges({
       return setMsg({ ok: false, text: r.message ?? "Could not save." });
     e.currentTarget?.reset();
     setMsg({ ok: true, text: "Saved. The booking calendar is updated." });
-    router.refresh();
+    refreshDemo();
   }
 
   function remove(date: string) {
@@ -132,7 +132,7 @@ function DayChanges({
             ? { ok: true, text: "Notice removed." }
             : { ok: false, text: r.message ?? "Could not remove." },
         );
-        router.refresh();
+        refreshDemo();
       },
     });
   }
@@ -144,7 +144,7 @@ function DayChanges({
         ? { ok: true, text: "Removed. Normal hours apply again." }
         : { ok: false, text: r.message ?? "Could not remove." },
     );
-    router.refresh();
+    refreshDemo();
   }
 
   const fieldCls = "field !min-h-9 !py-1 text-[0.86rem]";
@@ -499,7 +499,7 @@ function SlotBlocker({ today }: { today: string }) {
 
   const load = useCallback(async (d: string) => {
     setLoading(true);
-    const res = await fetch(`/api/admin/slots?date=${d}`);
+    const res = await demoFetch(`/api/admin/slots?date=${d}`);
     setDay(res.ok ? ((await res.json()) as DayAvailability) : null);
     setLoading(false);
   }, []);

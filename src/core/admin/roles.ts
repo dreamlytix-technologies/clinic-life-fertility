@@ -2,7 +2,7 @@ import type { AdminRole, AppointmentRecord, BookingStatus } from '../domain';
 import { balanceDue, isPrescribed } from '../domain';
 
 /**
- * What each staff role may do. Checked on the server (API + pages); the menu
+ * What each staff role may do. Checked on every page and every save; the menu
  * only hides what a role cannot open.
  */
 export const PERMISSIONS = [

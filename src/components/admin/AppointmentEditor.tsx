@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { AdminAppointment } from "@/core/admin/service";
 import { PAYMENT_STATUS_LABELS } from "@/core/booking/status";
@@ -26,13 +25,15 @@ import { PreviousVisits } from "./PreviousVisits";
 import { Card, CardTitle, StatusBadge } from "./ui";
 import { PrintSlipButton } from "./PrintSlipButton";
 import { cleanPhone, PHONE_INPUT } from "@/lib/phone";
+import { demoFetch } from "@/demo/api";
+import { refreshDemo } from "@/demo/store";
 
 type ApiError = {
   error?: { message?: string; fields?: Record<string, string> };
 };
 
 async function send(url: string, method: string, body: unknown) {
-  const res = await fetch(url, {
+  const res = await demoFetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -82,14 +83,13 @@ export function AppointmentEditor({
   /** Shown when the visit is completed and this role may no longer change it. */
   lockedNote?: string;
 }) {
-  const router = useRouter();
   const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
 
   const done = (text: string) => {
     setFlash({ ok: true, text });
-    router.refresh();
+    refreshDemo();
   };
   const fail = (text?: string) =>
     setFlash({

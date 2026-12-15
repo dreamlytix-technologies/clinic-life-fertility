@@ -1,6 +1,6 @@
 /**
- * Zod schemas shared by the browser (React Hook Form) and the server.
- * The server re-validates everything — client validation is only for UX.
+ * Zod schemas shared by the forms (React Hook Form) and the booking rules.
+ * Every save is validated again by the booking rules, not only by the form.
  */
 import { z } from 'zod';
 import { GENDERS, VISIT_REASONS } from './domain';
@@ -70,7 +70,6 @@ export const verifyPaymentSchema = z.object({
   token: z.string().min(16).max(128),
   orderId: z.string().min(4).max(100),
   paymentId: z.string().min(4).max(100),
-  signature: z.string().min(16).max(256),
 });
 
 export const mockCheckoutSchema = z.object({

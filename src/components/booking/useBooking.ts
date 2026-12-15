@@ -7,13 +7,12 @@ import {
   clearHeld,
   createBooking,
   loadHeld,
-  loadScriptOnce,
   mockCheckout,
-  newKey,
   saveHeld,
   verifyPayment,
   type HeldBooking,
 } from './client';
+import { randomId } from '@/core/ids';
 
 export type PayPhase = 'idle' | 'creating' | 'held' | 'processing' | 'failed' | 'paid' | 'expired';
 
@@ -32,7 +31,7 @@ const SLOT_CODES = ['SLOT_FULL', 'SLOT_PAST', 'DAY_CLOSED', 'SLOT_UNAVAILABLE', 
 
 /**
  * Booking + payment state machine for the consultation flow:
- * POST /api/bookings → hold → checkout → verify → confirmation.
+ * details → hold → demo checkout → confirmation.
  */
 export function useBooking(type: AppointmentType) {
   const router = useRouter();
@@ -44,7 +43,7 @@ export function useBooking(type: AppointmentType) {
   const keyRef = useRef<string>('');
 
   useEffect(() => {
-    keyRef.current = newKey();
+    keyRef.current = randomId();
     const h = loadHeld();
     if (h && h.type === type && h.checkout) setResumable(h);
   }, [type]);
@@ -67,58 +66,9 @@ export function useBooking(type: AppointmentType) {
         setPhase('expired');
         return;
       }
-      if (c.provider === 'razorpay' && c.scriptUrl && c.publicKey) {
-        try {
-          await loadScriptOnce(c.scriptUrl);
-          const Rzp = window.Razorpay;
-          if (!Rzp) throw new ApiError(0, 'SCRIPT', 'The payment window could not be opened.');
-          const rzp = new Rzp({
-            key: c.publicKey,
-            order_id: c.orderId,
-            amount: c.amount,
-            currency: c.currency,
-            name: 'Life Fertility Centre',
-            description: `Advance for booking ${h.reference}`,
-            prefill: c.prefill,
-            theme: { color: '#4A2545' },
-            handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-              setPhase('processing');
-              try {
-                await verifyPayment({
-                  reference: h.reference,
-                  token: h.token,
-                  orderId: resp.razorpay_order_id,
-                  paymentId: resp.razorpay_payment_id,
-                  signature: resp.razorpay_signature,
-                });
-                goToConfirmation(h.reference, h.token);
-              } catch (e) {
-                setPhase('failed');
-                setMessage(e instanceof ApiError ? e.message : 'We could not verify the payment. Please contact the clinic.');
-              }
-            },
-            modal: {
-              ondismiss: () => {
-                setPhase((p) => (p === 'processing' ? p : 'held'));
-                setMessage('The payment window was closed. Your time is still held — you can pay when ready.');
-              },
-            },
-          });
-          rzp.on('payment.failed', (resp) => {
-            setPhase('failed');
-            setMessage(resp.error?.description ?? 'The payment did not go through.');
-          });
-          setPhase('held');
-          rzp.open();
-        } catch (e) {
-          setPhase('failed');
-          setMessage(e instanceof ApiError ? e.message : 'The payment window could not be opened.');
-        }
-        return;
-      }
       setSheetOpen(true);
     },
-    [goToConfirmation],
+    [],
   );
 
   const submit = useCallback(
@@ -142,7 +92,7 @@ export function useBooking(type: AppointmentType) {
           type,
           summary: args.summary,
         };
-        keyRef.current = newKey(); // this attempt is consumed
+        keyRef.current = randomId(); // this attempt is consumed
         if (!res.checkout || res.status === 'CONFIRMED') {
           goToConfirmation(res.reference, res.token);
           return { ok: true };
@@ -155,8 +105,8 @@ export function useBooking(type: AppointmentType) {
         return { ok: true };
       } catch (e) {
         const err = e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', 'Something went wrong. Please try again.');
-        // Keep the idempotency key for network / server errors (safe retry of the same attempt).
-        if (err.status >= 400 && err.status < 500) keyRef.current = newKey();
+        // Keep the idempotency key for unexpected errors (safe retry of the same attempt).
+        if (err.status >= 400 && err.status < 500) keyRef.current = randomId();
         setPhase('idle');
         if (SLOT_CODES.includes(err.code)) return { ok: false, kind: 'slot', error: err };
         if (err.code === 'VALIDATION' && err.fields) {
@@ -186,7 +136,7 @@ export function useBooking(type: AppointmentType) {
           setMessage(`${r.reason}. No money has been taken.`);
           return;
         }
-        await verifyPayment({ reference: h.reference, token: h.token, orderId: r.orderId, paymentId: r.paymentId, signature: r.signature });
+        await verifyPayment({ reference: h.reference, token: h.token, orderId: r.orderId, paymentId: r.paymentId });
         setSheetOpen(false);
         goToConfirmation(h.reference, h.token);
       } catch (e) {
@@ -210,7 +160,7 @@ export function useBooking(type: AppointmentType) {
     setHeld(null);
     setResumable(null);
     setPhase('expired');
-    keyRef.current = newKey();
+    keyRef.current = randomId();
   }, []);
 
   const reset = useCallback(() => {

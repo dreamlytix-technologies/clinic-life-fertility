@@ -161,11 +161,11 @@ function Visit({ v, n, latest, ago, rxView, rxPrint }: { v: PreviousVisit; n: nu
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.76rem]">
             {rx?.signedBy && <span className="text-muted">Written by {rx.signedBy.name}</span>}
             <span className="ml-auto flex gap-4 font-semibold">
-              <Link href={`/admin/appointments/${v.id}`} className="text-plum hover:underline">
+              <Link href={`/admin/appointments/view?id=${v.id}`} className="text-plum hover:underline">
                 Open visit
               </Link>
               {prescribed && rxPrint && (
-                <a href={`/admin/rx/${v.id}`} target="_blank" rel="noreferrer" className="text-plum hover:underline">
+                <a href={`/admin/rx?id=${v.id}`} target="_blank" rel="noreferrer" className="text-plum hover:underline">
                   Print Rx
                 </a>
               )}

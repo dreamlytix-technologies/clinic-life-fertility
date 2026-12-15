@@ -1,13 +1,12 @@
-import type { AppointmentRecord, ClinicSettings, Doctor, PublicBooking } from '../domain';
+import type { AppointmentRecord, ClinicSettings, PublicBooking } from '../domain';
 import { formatAddress, poolFor, VISIT_REASON_LABELS, onlinePayments } from '../domain';
-import { getPaymentProvider, type ClientCheckout } from '../payments';
-import { generateAccessToken, generateReference, safeEqual, sha256 } from '../security';
+import { createOrder, isApproved, PAYMENT_PROVIDER, type ClientCheckout } from '../payments';
+import { generateAccessToken, generateReference } from '../ids';
 import type { ClinicStore } from '../store/types';
 import { fieldErrors, bookingRequestSchema, verifyPaymentSchema } from '../validation';
 import { quote } from './pricing';
 import { assertSlotBookable, computeDayAvailability } from './slots';
 import { toMinutes, zonedParts } from './time';
-import { sendBookingConfirmation } from '../notifications/email';
 
 export class BookingError extends Error {
   constructor(
@@ -33,7 +32,7 @@ const capacityFor = (a: Pick<AppointmentRecord, 'type'>, s: ClinicSettings) =>
   a.type === 'EMERGENCY' ? s.emergency.capacityPerSlot : s.rules.maxPerSlot;
 
 /**
- * Step 1 — validate, re-check availability on the server, compute the price,
+ * Step 1 — validate, re-check availability, compute the price,
  * atomically hold the slot and open a payment order.
  */
 export async function createBooking(store: ClinicStore, body: unknown, now = new Date()): Promise<CreateBookingResult> {
@@ -70,7 +69,7 @@ export async function createBooking(store: ClinicStore, body: unknown, now = new
   if (!check.ok) throw new BookingError(check.code, check.message, 409);
 
   const price = quote(appointment.type, settings.rules, settings.clinic.currency, appointment.date);
-  const { token, hash } = generateAccessToken();
+  const token = generateAccessToken();
   const reference = generateReference(settings.rules.referencePrefix, appointment.date);
   const needsPayment = price.advance > 0;
   const holdExpiresAt = new Date(now.getTime() + settings.rules.holdMinutes * 60_000).toISOString();
@@ -85,7 +84,7 @@ export async function createBooking(store: ClinicStore, body: unknown, now = new
       dailyCap: pool === 'EMERGENCY' ? settings.emergency.maxPerDay : undefined,
       appointment: {
         reference,
-        accessTokenHash: hash,
+        accessToken: token,
         type: appointment.type,
         status: needsPayment ? 'PAYMENT_PENDING' : 'CONFIRMED',
         doctorId: doctor.id,
@@ -116,21 +115,11 @@ export async function createBooking(store: ClinicStore, body: unknown, now = new
   );
   if (!reserved.ok) throw new BookingError(reserved.code, reserved.message, 409);
 
-  if (!needsPayment) {
-    void notify(reserved.appointment, settings, doctor, token);
-    return { reference, token, status: 'CONFIRMED', amountDue: 0, checkout: null };
-  }
+  if (!needsPayment) return { reference, token, status: 'CONFIRMED', amountDue: 0, checkout: null };
 
-  const provider = getPaymentProvider();
-  const checkout = await provider.createOrder({
-    amount: price.advance,
-    currency: price.currency,
-    receipt: reference,
-    notes: { reference, type: appointment.type },
-    customer: { name: patient.patientName, contact: `+91${patient.contactNumber}`, email: patient.email || undefined },
-  });
+  const checkout = createOrder(price.advance, price.currency);
   await store.addPayment(reserved.appointment.id, {
-    provider: provider.name,
+    provider: PAYMENT_PROVIDER,
     providerOrderId: checkout.orderId,
     amount: price.advance,
     currency: price.currency,
@@ -140,27 +129,22 @@ export async function createBooking(store: ClinicStore, body: unknown, now = new
   return { reference, token, status: 'PAYMENT_PENDING', holdExpiresAt, amountDue: price.advance, checkout };
 }
 
-/** Step 2 — verify the gateway signature server-side, then confirm atomically. */
+/** Step 2 — check that the demo checkout approved this payment, then confirm the booking. */
 export async function verifyPayment(store: ClinicStore, body: unknown, now = new Date()) {
   const parsed = verifyPaymentSchema.safeParse(body);
   if (!parsed.success) throw new BookingError('VALIDATION', 'Invalid payment payload', 422);
-  const { reference, token, orderId, paymentId, signature } = parsed.data;
+  const { reference, token, orderId, paymentId } = parsed.data;
 
   const appt = await store.findByReference(reference);
-  if (!appt || !safeEqual(appt.accessTokenHash, sha256(token))) throw new BookingError('NOT_FOUND', 'Booking not found', 404);
+  if (!appt || appt.accessToken !== token) throw new BookingError('NOT_FOUND', 'Booking not found', 404);
   const payment = appt.payments.find((p) => p.providerOrderId === orderId);
   if (!payment) throw new BookingError('ORDER_MISMATCH', 'Payment does not belong to this booking', 400);
 
-  const provider = getPaymentProvider();
-  if (provider.name !== payment.provider || !provider.verifyPayment({ orderId, paymentId, signature })) {
-    await store.markPaymentFailed(orderId, 'Signature verification failed', paymentId);
-    throw new BookingError('SIGNATURE_INVALID', 'We could not verify this payment. You have not been charged twice — please contact the clinic.', 400);
+  if (!isApproved(orderId, paymentId)) {
+    await store.markPaymentFailed(orderId, 'Payment not approved', paymentId);
+    throw new BookingError('PAYMENT_INVALID', 'We could not verify this payment. Please try again.', 400);
   }
 
-  return finalizePaid(store, orderId, paymentId, now, token);
-}
-
-export async function finalizePaid(store: ClinicStore, orderId: string, paymentId: string, now: Date, token?: string) {
   const settings = await store.getSettings();
   const result = await store.confirmPayment({
     providerOrderId: orderId,
@@ -169,34 +153,14 @@ export async function finalizePaid(store: ClinicStore, orderId: string, paymentI
     defaultCapacity: (a) => capacityFor(a, settings),
   });
   if (result.outcome === 'NOT_FOUND') throw new BookingError('NOT_FOUND', 'Booking not found', 404);
-  if (result.outcome === 'LATE_REFUND_REQUIRED') {
-    // Paid after the hold lapsed and someone else took the slot: refund automatically.
-    try {
-      await getPaymentProvider().refund(paymentId, result.appointment.advanceAmount, { reference: result.appointment.reference });
-    } catch (err) {
-      console.error('[booking] automatic refund failed — staff action needed', result.appointment.reference, err);
-    }
-  }
-  if (result.outcome === 'CONFIRMED' && token) {
-    const doctor = await store.getDoctor();
-    void notify(result.appointment, settings, doctor, token);
-  }
   return { outcome: result.outcome, reference: result.appointment.reference, status: result.appointment.status };
-}
-
-async function notify(a: AppointmentRecord, settings: ClinicSettings, doctor: Doctor, token: string) {
-  try {
-    await sendBookingConfirmation({ appointment: a, settings, doctor, token });
-  } catch (err) {
-    console.error('[booking] confirmation email failed', a.reference, err);
-  }
 }
 
 /** Public, token-gated view used by the confirmation page. No phone, email, partner name or note leaks out. */
 export async function getPublicBooking(store: ClinicStore, reference: string, token: string): Promise<PublicBooking | null> {
   if (!reference || !token || token.length > 128) return null;
   const a = await store.findByReference(reference);
-  if (!a || !safeEqual(a.accessTokenHash, sha256(token))) return null;
+  if (!a || a.accessToken !== token) return null;
   return buildPublicBooking(store, a);
 }
 

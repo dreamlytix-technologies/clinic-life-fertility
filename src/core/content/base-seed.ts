@@ -1,6 +1,5 @@
 /**
- * Engine defaults that the site seed extends. In production the settings live
- * in MongoDB; here they seed the empty in-memory store and the tests.
+ * Engine defaults that the site seed extends (also used by the tests).
  */
 import type { ClinicSeed, ClinicSettings, Service } from '../domain';
 

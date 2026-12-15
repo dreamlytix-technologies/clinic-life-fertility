@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
 import type { AppointmentRecord, ClinicSettings } from '../domain';
 import { ADMIN_ROLES, balanceDue, CENTRE_PROVIDER, formatMoney, GENDERS, PAY_MODES, VISIT_REASONS } from '../domain';
-import { generateAccessToken, generateReference } from '../security';
+import { generateAccessToken, generateReference, randomId } from '../ids';
 import { consultationFeeOn } from '../booking/pricing';
 import { BookingError } from '../booking/service';
 import { assertSlotBookable, computeDayAvailability } from '../booking/slots';
@@ -90,7 +89,7 @@ export const adminCreateSchema = z.object({
     .optional()
     .transform((m) => m || undefined),
   role: z.enum(ADMIN_ROLES),
-  /** Left out by the staff panel: the server makes one and emails it. */
+  /** Left out by the staff panel: a random one is made and shown once. */
   password: z.string().min(MIN_PASSWORD, `At least ${MIN_PASSWORD} characters`).max(200).optional(),
 });
 
@@ -103,8 +102,8 @@ export const adminUpdateSchema = z
   })
   .partial();
 
-/** Staff-facing booking: everything except the access-token hash. */
-export const toAdminView = ({ accessTokenHash: _h, ...a }: AppointmentRecord) => a;
+/** Staff-facing booking: everything except the confirmation-link token. */
+export const toAdminView = ({ accessToken: _t, ...a }: AppointmentRecord) => a;
 export type AdminAppointment = ReturnType<typeof toAdminView>;
 
 /** Slots on a date as staff see them, with this booking's own seat counted as free. */
@@ -124,7 +123,7 @@ export async function createStaffAccount(store: ClinicStore, body: unknown) {
   return (await createStaffAccountWithPassword(store, body)).user;
 }
 
-/** Creates the account; when no password is given, makes a random one and returns it (to email). */
+/** Creates the account; when no password is given, makes a random one and returns it (to show once). */
 export async function createStaffAccountWithPassword(store: ClinicStore, body: unknown) {
   const parsed = adminCreateSchema.safeParse(body);
   if (!parsed.success) throw new BookingError('VALIDATION', parsed.error.issues[0]?.message ?? 'Check the form', 422);
@@ -218,7 +217,6 @@ export async function createStaffBooking(store: ClinicStore, body: unknown, acto
   if (!check.ok) throw new BookingError(check.code, check.message, 409);
 
   const [settings, doctor] = await Promise.all([store.getSettings(), store.getDoctor()]);
-  const { hash } = generateAccessToken();
   const reserved = await store.reserve(
     {
       pool: 'STANDARD',
@@ -228,7 +226,7 @@ export async function createStaffBooking(store: ClinicStore, body: unknown, acto
       defaultCapacity: check.slot.capacity,
       appointment: {
         reference: generateReference(settings.rules.referencePrefix, b.date),
-        accessTokenHash: hash,
+        accessToken: generateAccessToken(),
         type: 'CONSULTATION',
         status: 'CONFIRMED',
         doctorId: doctor.id,
@@ -244,7 +242,7 @@ export async function createStaffBooking(store: ClinicStore, body: unknown, acto
         consultationFee: consultationFeeOn(settings.rules, b.date),
         advanceAmount: 0,
         currency: settings.clinic.currency,
-        idempotencyKey: `staff-${randomUUID()}`,
+        idempotencyKey: `staff-${randomId()}`,
         confirmedAt: now.toISOString(),
         staffNote: `Booked at the front desk by ${actor}`,
       },
@@ -298,7 +296,7 @@ export async function recordCentrePayment(store: ClinicStore, id: string, body: 
   if (parsed.data.patient) await store.updateDetails(id, parsed.data.patient, actor);
   await store.addPayment(id, {
     provider: CENTRE_PROVIDER,
-    providerOrderId: `CENTRE-${randomUUID().slice(0, 8).toUpperCase()}`,
+    providerOrderId: `CENTRE-${randomId().slice(0, 8).toUpperCase()}`,
     providerPaymentId: parsed.data.mode,
     transactionNo: upiRef,
     amount: parsed.data.amount,

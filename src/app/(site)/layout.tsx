@@ -4,20 +4,11 @@ import { NoticeMarquee } from '@/components/layout/NoticeMarquee';
 import { RevealObserver } from '@/components/layout/RevealObserver';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
-import { api } from '@/lib/api';
+import { site } from '@/lib/siteData';
 import { activeNotices } from '@/lib/notices';
-import { isDemo } from '@/lib/server';
 
 /** Public website chrome: notices, header, footer and floating buttons. */
-export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const [site, demo, staffNotices] = await Promise.all([
-    api.server.site(),
-    isDemo(),
-    api.server
-      .store()
-      .then((s) => s.listStaffNotices())
-      .catch(() => []),
-  ]);
+export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       <a
@@ -26,12 +17,12 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       >
         Skip to main content
       </a>
-      <NoticeMarquee notices={activeNotices(site.settings, staffNotices)} />
+      <NoticeMarquee initial={activeNotices(site.settings)} />
       <SiteHeader />
       <main id="main" tabIndex={-1} className="outline-none">
         {children}
       </main>
-      <SiteFooter settings={site.settings} demo={demo} />
+      <SiteFooter settings={site.settings} />
       <MobileBookPill />
       <BackToTop />
       <RevealObserver />

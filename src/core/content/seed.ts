@@ -1,5 +1,5 @@
 /**
- * Life Fertility Centre — site content for demo mode and `npm run db:seed`.
+ * Life Fertility Centre — site content and clinic settings.
  * Facts come from src/content/facts.ts (all to be verified, see
  * content-to-verify-2026-11-14.md). No testimonials are seeded: the site shows
  * only the public Google aggregate with a link to the reviews.

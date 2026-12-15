@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ROLE_LABELS } from '@/core/admin/roles';
 import { ADMIN_ROLES, type AdminRole, type AdminUser } from '@/core/domain';
@@ -8,21 +7,22 @@ import { Icon } from '@/components/ui/Icon';
 import { ConfirmDialog, type ConfirmRequest } from './ConfirmDialog';
 import { Card, CardTitle } from './ui';
 import { PHONE_INPUT, sanitizePhoneEvent } from '@/lib/phone';
+import { demoFetch } from '@/demo/api';
+import { refreshDemo } from '@/demo/store';
 
 type SafeUser = Omit<AdminUser, 'passwordHash'>;
 
 interface SendResult {
   ok: boolean;
   message?: string;
-  /** Set by create / reset password. */
-  emailed?: boolean;
+  /** Set by create / reset password; shown once. */
   password?: string;
 }
 
 async function send(url: string, method: string, body?: unknown): Promise<SendResult> {
-  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; emailed?: boolean; password?: string };
-  return { ok: res.ok, message: data.error?.message, emailed: data.emailed, password: data.password };
+  const res = await demoFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; password?: string };
+  return { ok: res.ok, message: data.error?.message, password: data.password };
 }
 
 const ROLE_TONE: Record<AdminRole, string> = {
@@ -45,7 +45,6 @@ const fmt = (iso?: string) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : 'Never';
 
 export function UsersManager({ users, meId }: { users: SafeUser[]; meId: string }) {
-  const router = useRouter();
   const [flash, setFlash] = useState<{ ok: boolean; text: string; password?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [role, setRole] = useState<AdminRole>('STAFF');
@@ -57,16 +56,14 @@ export function UsersManager({ users, meId }: { users: SafeUser[]; meId: string 
     setBusy(false);
     setFlash(
       r.ok
-        ? { ok: true, text: success(r), password: r.emailed === false ? r.password : undefined }
+        ? { ok: true, text: success(r), password: r.password }
         : { ok: false, text: r.message ?? 'Something went wrong.' },
     );
-    if (r.ok) router.refresh();
+    if (r.ok) refreshDemo();
     return r.ok;
   }
 
-  /** After a password was made: say it was emailed, or show it once when email isn't set up. */
-  const passwordNote = (r: SendResult, who: string, lead: string) =>
-    r.emailed ? `${lead} The password was emailed to ${who}.` : `${lead} Email isn't set up yet, so share this password with them privately:`;
+  const passwordNote = (lead: string) => `${lead} Share this password with them privately:`;
 
   async function create(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -75,7 +72,7 @@ export function UsersManager({ users, meId }: { users: SafeUser[]; meId: string 
     const email = String(f.get('email') ?? '');
     const ok = await act(
       send('/api/admin/users', 'POST', { name: f.get('name'), mobile: f.get('mobile'), email, role: f.get('role') }),
-      (r) => passwordNote(r, email, 'Account created.'),
+      () => passwordNote('Account created.'),
     );
     if (ok) {
       formEl.reset();
@@ -165,9 +162,9 @@ export function UsersManager({ users, meId }: { users: SafeUser[]; meId: string 
                   onClick={() =>
                     setConfirm({
                       title: `Reset ${u.name}'s password?`,
-                      body: `A new password will be emailed to ${u.email}. Their current password stops working and they are signed out.`,
+                      body: `A new password will be shown here. Their current password stops working and they are signed out.`,
                       yes: 'Yes, reset',
-                      onYes: () => act(send(`/api/admin/users/${u.id}/reset-password`, 'POST'), (r) => passwordNote(r, u.email, `New password set for ${u.name}.`)),
+                      onYes: () => act(send(`/api/admin/users/${u.id}/reset-password`, 'POST'), () => passwordNote(`New password set for ${u.name}.`)),
                     })
                   }
                   className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.78rem] font-semibold text-plum ring-1 ring-line transition hover:bg-blush-light disabled:opacity-50"
@@ -237,10 +234,10 @@ export function UsersManager({ users, meId }: { users: SafeUser[]; meId: string 
             </select>
           </div>
           <p className="rounded-lg bg-blush-light/70 px-3 py-2 text-[0.78rem] leading-snug text-ink-soft">
-            Password is auto-generated and emailed. They can change it with the lock icon next to their name.
+            Password is auto-generated and shown once. They can change it with the lock icon next to their name.
           </p>
           <button type="submit" disabled={busy} className="btn btn-plum justify-center !min-h-9 !text-[0.86rem]">
-            {busy ? 'Creating…' : 'Create account & email password'}
+            {busy ? 'Creating…' : 'Create account'}
           </button>
         </form>
       </Card>

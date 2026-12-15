@@ -6,7 +6,7 @@ import { useDialog } from '@/lib/useDialog';
 import { HoldCountdown } from './Countdown';
 import type { BookingEngine } from './useBooking';
 
-/** Demo checkout (mock provider). Clearly labelled; the server signs the result. */
+/** Demo checkout. Clearly labelled: no payment gateway is connected. */
 export function PaymentSheet({ engine, onExpire }: { engine: BookingEngine; onExpire: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const h = engine.held ?? engine.resumable;
@@ -96,7 +96,7 @@ export function PaymentSheet({ engine, onExpire }: { engine: BookingEngine; onEx
             </button>
           </div>
           <p className="mt-5 flex items-center justify-center gap-2 text-[0.78rem] text-muted">
-            <Icon name="shield" size={15} /> Payment results are signed and verified on the server.
+            <Icon name="shield" size={15} /> The live site will open a secure payment gateway here.
           </p>
         </div>
       </div>

@@ -2,6 +2,8 @@ import type { MetadataRoute } from 'next';
 import { TREATMENTS } from '@/data';
 import { SITE_URL } from '@/lib/site';
 
+export const dynamic = 'force-static';
+
 type Freq = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export default function sitemap(): MetadataRoute.Sitemap {

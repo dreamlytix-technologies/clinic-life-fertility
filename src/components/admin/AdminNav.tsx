@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon, LogoMark, type IconName } from "@/components/ui/Icon";
 import { can, ROLE_LABELS, type Permission } from "@/core/admin/roles";
 import type { AdminRole } from "@/core/domain";
+import { demoFetch } from "@/demo/api";
+import { resetDemo } from "@/demo/store";
+import { usePath } from "@/lib/usePath";
 import { ChangePassword } from "./ChangePassword";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 
@@ -31,14 +34,12 @@ export interface ShellUser {
  */
 export function AdminShell({
   user,
-  demo,
   children,
 }: {
   user: ShellUser;
-  demo: boolean;
   children: React.ReactNode;
 }) {
-  const path = usePathname();
+  const path = usePath();
   const [open, setOpen] = useState(false);
 
   // Close the drawer after navigating, and on Escape.
@@ -283,12 +284,20 @@ export function AdminShell({
 
       {/* A page marked data-fit-screen (the dashboard) fills exactly one screen on desktop; its lists scroll inside their cards. */}
       <div className="lg:pl-64 lg:has-[[data-fit-screen]]:flex lg:has-[[data-fit-screen]]:h-dvh lg:has-[[data-fit-screen]]:flex-col">
-        {demo && (
-          <p className="no-print shrink-0 bg-gold-soft px-4 py-2 text-center text-[0.8rem] font-medium text-warn">
-            Demo mode: no database is connected, so bookings and staff accounts
-            reset when the server restarts. Set MONGODB_URI to keep data.
-          </p>
-        )}
+        <p className="no-print shrink-0 bg-gold-soft px-4 py-2 text-center text-[0.8rem] font-medium text-warn">
+          Demo: sample patients only. Your changes stay in this browser and
+          start again each day.{" "}
+          <button
+            type="button"
+            className="font-bold underline"
+            onClick={() => {
+              resetDemo();
+              window.location.href = "/admin/login";
+            }}
+          >
+            Reset demo
+          </button>
+        </p>
         <main className="px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:has-[[data-fit-screen]]:flex lg:has-[[data-fit-screen]]:min-h-0 lg:has-[[data-fit-screen]]:flex-1 lg:has-[[data-fit-screen]]:flex-col lg:has-[[data-fit-screen]]:py-5">
           {children}
         </main>
@@ -319,9 +328,8 @@ export function SignOutButton() {
 
   async function signOut() {
     setBusy(true);
-    await fetch("/api/admin/logout", { method: "POST" }).catch(() => null);
+    await demoFetch("/api/admin/logout", { method: "POST" });
     router.replace("/admin/login");
-    router.refresh();
   }
 
   return (

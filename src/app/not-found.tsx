@@ -2,12 +2,10 @@ import Link from 'next/link';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { Icon } from '@/components/ui/Icon';
-import { api } from '@/lib/api';
-import { isDemo } from '@/lib/server';
+import { site } from '@/lib/siteData';
 
 /** Root 404 sits outside the (site) group, so it brings its own header and footer. */
-export default async function NotFound() {
-  const [site, demo] = await Promise.all([api.server.site(), isDemo()]);
+export default function NotFound() {
   return (
     <>
     <SiteHeader />
@@ -33,7 +31,7 @@ export default async function NotFound() {
       </div>
     </section>
     </main>
-    <SiteFooter settings={site.settings} demo={demo} />
+    <SiteFooter settings={site.settings} />
     </>
   );
 }

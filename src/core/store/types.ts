@@ -98,13 +98,11 @@ export interface SlotBlock {
 }
 
 /**
- * Persistence port. `MongoStore` (MongoDB Atlas) and `MemoryStore` (no database: empty, for local use and tests)
- * implement it; the booking service and API never touch a DB directly.
+ * Where bookings are kept. `MemoryStore` is the only implementation here (the demo saves it in the browser);
+ * a database can implement the same interface later without changing the booking rules or the pages.
  * Reservation and payment confirmation MUST be atomic per slot.
  */
 export interface ClinicStore {
-  readonly kind: 'memory' | 'mongo';
-
   getSettings(): Promise<ClinicSettings>;
   getDoctor(): Promise<Doctor>;
   listServices(opts?: { includeInactive?: boolean }): Promise<Service[]>;
@@ -122,8 +120,6 @@ export interface ClinicStore {
   addPayment(appointmentId: string, payment: Omit<PaymentRecord, 'id' | 'createdAt' | 'refundedAmount'>): Promise<PaymentRecord>;
   confirmPayment(input: ConfirmPaymentInput): Promise<ConfirmPaymentResult>;
   markPaymentFailed(providerOrderId: string, reason: string, providerPaymentId?: string): Promise<void>;
-  /** Returns false when the event was already processed (webhook replay). */
-  claimWebhookEvent(provider: string, eventId: string, type: string): Promise<boolean>;
 
   updateStatus(id: string, to: BookingStatus, actor: string, note?: string): Promise<AppointmentRecord>;
   listAppointments(filter: AppointmentFilter): Promise<{ items: AppointmentRecord[]; nextCursor?: string }>;
@@ -159,7 +155,7 @@ export interface ClinicStore {
   updateAdmin(id: string, patch: Partial<Pick<AdminUser, 'name' | 'role' | 'passwordHash' | 'active' | 'lastLoginAt'>>): Promise<AdminUser>;
 
   createSession(session: AdminSession): Promise<void>;
-  findSession(tokenHash: string, now: Date): Promise<AdminSession | null>;
-  deleteSession(tokenHash: string): Promise<void>;
+  findSession(token: string, now: Date): Promise<AdminSession | null>;
+  deleteSession(token: string): Promise<void>;
   deleteSessionsForUser(userId: string): Promise<void>;
 }

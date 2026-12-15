@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { demoFetch } from '@/demo/api';
 
 const MIN = 10;
 
 /**
  * Lock icon (sidebar, after your name) that opens a popup with three fields:
- * current password, new password, and the new one again. The server checks the
- * current password; on success every session is signed out, so we go to the login page.
+ * current password, new password, and the new one again. The
+ * current password is checked; on success every session is signed out, so we go to the login page.
  */
 export function ChangePassword() {
   const ref = useRef<HTMLDialogElement>(null);
@@ -49,7 +50,7 @@ export function ChangePassword() {
     if (Object.keys(bad).length) return;
 
     setBusy(true);
-    const res = await fetch('/api/admin/me/password', {
+    const res = await demoFetch('/api/admin/me/password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ currentPassword, password }),

@@ -10,9 +10,8 @@ export interface PriceQuote {
 }
 
 /**
- * Server-authoritative price. The client may *display* a quote from
- * /api/config but the booking API always recomputes it here and ignores any
- * amount sent by the browser.
+ * The price of a visit. Always worked out here from the clinic settings when booking,
+ * never taken from the form.
  */
 export function quote(type: AppointmentType, rules: BookingRules, currency = 'INR', dateISO?: string): PriceQuote {
   const fee = type === 'EMERGENCY' ? rules.emergencyFee : consultationFeeOn(rules, dateISO);
