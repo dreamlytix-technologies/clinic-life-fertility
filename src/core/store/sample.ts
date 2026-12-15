@@ -158,7 +158,7 @@ function sampleAppointments({ settings, doctor }: ClinicSeed, now: Date): Appoin
   return out;
 }
 
-/** One account per role. The sign-in page lists them; they all use DEMO_PASSWORD. */
+/** One account per role. They all use DEMO_PASSWORD (core/admin/auth.ts). */
 export const SAMPLE_STAFF: { email: string; name: string; role: AdminRole }[] = [
   { email: 'admin@sample.test', name: 'Admin (demo)', role: 'ADMIN' },
   { email: 'doctor@sample.test', name: 'Doctor (demo)', role: 'DOCTOR' },
