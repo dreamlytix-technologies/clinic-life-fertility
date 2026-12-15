@@ -31,7 +31,7 @@ With a custom domain, set `NEXT_PUBLIC_SITE_URL` at build time so link previews 
 - Bookings, payments, prescriptions, notices and staff accounts run in the visitor's browser on made-up
   sample data, saved in localStorage. Nothing is sent anywhere, and each visitor has their own copy.
 - The sample data is made again every day (dates are relative to today). "Reset demo" in the staff panel does it at once.
-- Staff panel: `/admin`. The sign-in page has one button per role (Admin, Doctor, Jr. Doctor, Front desk).
+- Staff panel: `/admin`. One account per role: emails in `src/core/store/sample.ts`, password in `src/core/admin/auth.ts`.
 - Demo notes are shown on the booking form, the confirmation and the panel, and every page is `noindex`,
   so nobody takes it for the live site.
 

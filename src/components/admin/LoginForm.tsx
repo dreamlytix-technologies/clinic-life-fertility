@@ -3,9 +3,6 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
-import { DEMO_PASSWORD } from '@/core/admin/auth';
-import { ROLE_LABELS } from '@/core/admin/roles';
-import { SAMPLE_STAFF } from '@/core/store/sample';
 import { currentAdmin, demoFetch } from '@/demo/api';
 
 export function LoginForm() {
@@ -94,20 +91,6 @@ export function LoginForm() {
           </>
         )}
       </button>
-
-      <div className="border-t border-line pt-4">
-        <p className="text-[0.8rem] font-semibold text-ink-soft">Demo: sign in with one click as</p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          {SAMPLE_STAFF.map((s) => (
-            <button key={s.email} type="button" disabled={busy} title={s.email} onClick={() => void signIn(s.email, DEMO_PASSWORD)} className="btn btn-quiet justify-center !min-h-10 !px-3 !text-[0.84rem]">
-              {ROLE_LABELS[s.role]}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 text-[0.76rem] text-muted">
-          Or type {SAMPLE_STAFF[0]!.email} and the password <code className="font-semibold select-all">{DEMO_PASSWORD}</code>
-        </p>
-      </div>
     </form>
   );
 }
